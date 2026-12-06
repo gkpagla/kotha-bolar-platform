@@ -64,9 +64,8 @@ export default function RegisterPage() {
       return;
     }
     setSubmitting(true);
-
-    const password = await pinToPassword(phone, pin);
     try {
+    const password = await pinToPassword(phone, pin);
     const { data, error: authError } = await supabase.auth.signUp({
       email: phoneToEmail(phone),
       password,
@@ -83,22 +82,21 @@ export default function RegisterPage() {
       if (authError.message.toLowerCase().includes('already')) {
         setError('এই ফোন নম্বরে একটি একাউন্ট আছে, লগইন করুন');
       } else {
-        setError('রেজিস্ট্রেশন ব্যর্থ হয়েছে, আবার চেষ্টা করুন');
+        setError(authError.message || 'রেজিস্ট্রেশন ব্যর্থ হয়েছে।');
       }
       setSubmitting(false);
       return;
     }
 
     if (!data.session) {
-      // Email confirmation is off, but if the account already existed no session
-      // comes back — send them to login instead of a broken screen.
-      router.replace('/login');
+      setError('একাউন্ট তৈরি হয়েছে, কিন্তু Supabase Email Confirmation চালু আছে। লগইনের আগে Supabase Authentication থেকে Email Confirmations বন্ধ করতে হবে।');
+      setSubmitting(false);
       return;
     }
 
     router.replace(role === 'b' ? '/home/b' : '/home/a');
-    } catch {
-      setError('সংযোগে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'রেজিস্ট্রেশন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।');
       setSubmitting(false);
     }
   };
