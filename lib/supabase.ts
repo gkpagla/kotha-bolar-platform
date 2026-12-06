@@ -37,5 +37,5 @@ export async function pinToPassword(phone: string, pin: string): Promise<string>
     .join('');
 }
 
-export const PHONE_REGEX = /^01\\d{9}$/;
-export const PIN_REGEX = /^\\d{6}$/;
+export const PHONE_REGEX = /^01\d{9}$/;
+export const PIN_REGEX = /^\d{6}$/;
