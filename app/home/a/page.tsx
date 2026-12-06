@@ -15,7 +15,6 @@ import { supabase } from '@/lib/supabase';
 interface Listener {
   id: string;
   nickname: string;
-  phone: string;
   avatar_url: string | null;
 }
 
@@ -117,7 +116,7 @@ function DashboardContent() {
     // শুধু Group B প্রোফাইল দেখান
     const { data: profileData, error: profileError } = await supabase
       .from('profiles')
-      .select('id, nickname, phone, avatar_url')
+      .select('id, nickname, avatar_url')
       .eq('role', 'b')
       .in('id', userIds);
 
@@ -353,7 +352,7 @@ function DashboardContent() {
             <User className="text-orange-500 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার প্রোফাইল</h3>
             <p className="text-xs text-gray-500 mt-1">
-              {profile?.phone || 'ফোন নম্বর'}
+              'ফোন নম্বর গোপন রাখা হয়েছে'
             </p>
           </div>
 
