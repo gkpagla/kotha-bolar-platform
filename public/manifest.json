@@ -1,0 +1,17 @@
+{
+  "name": "কথা বলার প্ল্যাটফর্ম",
+  "short_name": "কথা বলুন",
+  "description": "রিয়েল-টাইম ভয়েস কল মার্কেটপ্লেস",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#F97316",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
