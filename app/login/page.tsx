@@ -47,15 +47,15 @@ export default function LoginPage() {
     }
 
     setSubmitting(true);
-    const password = await pinToPassword(phone, pin);
     try {
+    const password = await pinToPassword(phone, pin);
     const { error: authError } = await supabase.auth.signInWithPassword({
       email: phoneToEmail(phone),
       password,
     });
 
     if (authError) {
-      setError('ফোন নম্বর বা পিন সঠিক নয়');
+      setError(authError.message || 'লগইন ব্যর্থ হয়েছে।');
       setSubmitting(false);
       return;
     }
@@ -67,8 +67,8 @@ export default function LoginPage() {
       .maybeSingle();
 
     router.replace(data?.role === 'b' ? '/home/b' : '/home/a');
-    } catch {
-      setError('সংযোগে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'লগইন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।');
       setSubmitting(false);
     }
   };
