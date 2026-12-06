@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Loader2, MessageCircle, Eye, EyeOff } from 'lucide-react';
-import { supabase, phoneToEmail, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured, phoneToEmail, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
 
 export default function LoginPage() {
@@ -41,8 +41,14 @@ export default function LoginPage() {
       return;
     }
 
+    if (!isSupabaseConfigured) {
+      setError('Supabase সংযোগ এখনো সেট করা হয়নি। Vercel Environment Variables-এ NEXT_PUBLIC_SUPABASE_URL এবং NEXT_PUBLIC_SUPABASE_ANON_KEY যোগ করুন।');
+      return;
+    }
+
     setSubmitting(true);
     const password = await pinToPassword(phone, pin);
+    try {
     const { error: authError } = await supabase.auth.signInWithPassword({
       email: phoneToEmail(phone),
       password,
@@ -61,6 +67,10 @@ export default function LoginPage() {
       .maybeSingle();
 
     router.replace(data?.role === 'b' ? '/home/b' : '/home/a');
+    } catch {
+      setError('সংযোগে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+      setSubmitting(false);
+    }
   };
 
   if (authLoading) {
