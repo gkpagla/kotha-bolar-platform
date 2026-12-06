@@ -2,26 +2,26 @@
 
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? '';
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ?? '';
+// Supabase publishable keys are designed for use in browser applications.
+// Environment variables override these project defaults when configured.
+const supabaseUrl =
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+  'https://vjtiidrjhlscirhwcufa.supabase.co';
+const supabaseAnonKey =
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+  'sb_publishable_gz4bCajzkBw8QlYd_4zf_A_cG8oUoIK';
 
 export const isSupabaseConfigured =
   /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(supabaseUrl) &&
-  supabaseAnonKey.length > 20;
+  supabaseAnonKey.startsWith('sb_publishable_');
 
-// Keep the app renderable before credentials are added in Vercel/Bolt.
-// Auth pages check isSupabaseConfigured before making any network request.
-export const supabase = createClient(
-  isSupabaseConfigured ? supabaseUrl : 'https://placeholder.supabase.co',
-  isSupabaseConfigured ? supabaseAnonKey : 'placeholder-anon-key-not-configured',
-  {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: true,
-    },
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
   },
-);
+});
 
 /** Converts an 11-digit BD phone into the internal pseudo-email for auth. */
 export function phoneToEmail(phone: string): string {
@@ -37,5 +37,5 @@ export async function pinToPassword(phone: string, pin: string): Promise<string>
     .join('');
 }
 
-export const PHONE_REGEX = /^01\d{9}$/;
-export const PIN_REGEX = /^\d{6}$/;
+export const PHONE_REGEX = /^01\\d{9}$/;
+export const PIN_REGEX = /^\\d{6}$/;
