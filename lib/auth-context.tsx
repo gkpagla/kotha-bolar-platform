@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import { supabase } from '@/lib/supabase';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
 export type UserRole = 'a' | 'b' | 'admin';
 
@@ -46,49 +46,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .select('*')
       .eq('id', userId)
       .maybeSingle();
-    if (!error && data) {
-      setProfile(data as Profile);
-    } else {
-      setProfile(null);
-    }
+    setProfile(!error && data ? (data as Profile) : null);
   };
 
   useEffect(() => {
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
+    if (!isSupabaseConfigured) {
+      setLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    supabase.auth.getSession()
+      .then(async ({ data }) => {
+        if (!mounted) return;
         setSession(data.session);
-        if (data.session?.user) {
-          return loadProfile(data.session.user.id);
-        }
+        if (data.session?.user) await loadProfile(data.session.user.id);
       })
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (mounted) setSession(null);
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, newSession) => {
-      setSession(newSession);
-      if (newSession?.user) {
-        (async () => {
-          await loadProfile(newSession.user.id);
-        })();
-      } else {
-        setProfile(null);
-      }
-    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, newSession) => {
+        setSession(newSession);
+        if (newSession?.user) {
+          void loadProfile(newSession.user.id);
+        } else {
+          setProfile(null);
+        }
+      },
+    );
 
-    return () => subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const refreshProfile = async () => {
+    if (!isSupabaseConfigured) return;
     const { data } = await supabase.auth.getSession();
-    if (data.session?.user) {
-      await loadProfile(data.session.user.id);
-    }
+    if (data.session?.user) await loadProfile(data.session.user.id);
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    if (isSupabaseConfigured) await supabase.auth.signOut();
     setProfile(null);
     setSession(null);
   };
