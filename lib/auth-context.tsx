@@ -9,7 +9,7 @@ export type UserRole = 'a' | 'b' | 'admin';
 export interface Profile {
   id: string;
   nickname: string;
-  phone: string;
+  phone?: string;
   role: UserRole;
   language: string;
   avatar_url: string | null;
@@ -43,7 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadProfile = async (userId: string) => {
     const { data, error } = await supabase
       .from('profiles')
-      .select('*')
+      .select('id, nickname, role, language, avatar_url, is_verified, created_at')
       .eq('id', userId)
       .maybeSingle();
     setProfile(!error && data ? (data as Profile) : null);
