@@ -119,7 +119,6 @@ function DashboardContent() {
     const { data: profileData, error: profileError } = await supabase
       .from('public_listener_profiles')
       .select('id, nickname, avatar_url')
-      .eq('role', 'b')
       .in('id', userIds);
 
     if (profileError) {
