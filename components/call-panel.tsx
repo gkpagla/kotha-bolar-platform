@@ -170,6 +170,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
   useEffect(() => {
     if (!callId || !active) return;
     let disposed = false;
+    let meterTimer: ReturnType<typeof setInterval> | undefined;
     const peerUserId = role === 'caller' ? peerId : incoming?.caller_id;
     if (!peerUserId) return;
 
@@ -227,10 +228,40 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
             });
           }
         };
+        let budgetEndsAt: number | null = null;
+        let checkingBudget = false;
+        let ending = false;
+        let disconnectedAt: number | null = null;
+        const checkCallBudget = async () => {
+          if (disposed || ending || checkingBudget) return;
+          if ((budgetEndsAt !== null && Date.now() >= budgetEndsAt) ||
+              (disconnectedAt !== null && Date.now() - disconnectedAt >= 8000)) {
+            ending = true;
+            stopMedia();
+            await finish(true);
+            return;
+          }
+          if (budgetEndsAt !== null || pc.connectionState !== 'connected' ||
+              !remoteStreamRef.current?.getAudioTracks().length) return;
+          checkingBudget = true;
+          const { data } = await supabase.rpc('confirm_call_media', { p_call_id: callId });
+          if (!disposed && typeof data === 'string') {
+            const time = Date.parse(data);
+            if (Number.isFinite(time)) budgetEndsAt = time;
+          }
+          checkingBudget = false;
+        };
+        meterTimer = setInterval(() => void checkCallBudget(), 1000);
         pc.onconnectionstatechange = () => {
-          if (pc.connectionState === 'connected') setStatus('কল সংযুক্ত হয়েছে');
-          if (pc.connectionState === 'failed') setStatus('নেটওয়ার্ক সংযোগ ব্যর্থ। TURN সার্ভার প্রয়োজন হতে পারে।');
-          if (pc.connectionState === 'disconnected') setStatus('সংযোগ বিচ্ছিন্ন হচ্ছে...');
+          if (pc.connectionState === 'connected') {
+            disconnectedAt = null;
+            setStatus('কল সংযুক্ত হয়েছে');
+            void checkCallBudget();
+          }
+          if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+            disconnectedAt ??= Date.now();
+            setStatus('সংযোগ বিচ্ছিন্ন হচ্ছে...');
+          }
         };
 
         const processSignal = async (row: any) => {
@@ -298,6 +329,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
     void setup().then(cleanup => { cleanupChannel = cleanup; });
     return () => {
       disposed = true;
+      if (meterTimer !== undefined) clearInterval(meterTimer);
       cleanupChannel?.();
       stopMedia();
     };

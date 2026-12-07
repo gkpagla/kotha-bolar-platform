@@ -87,6 +87,16 @@ function WalletContent() {
   const [payoutAccount, setPayoutAccount] = useState('');
   const [payoutMsg, setPayoutMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [payoutSubmitting, setPayoutSubmitting] = useState(false);
+  const [nextPayoutDate, setNextPayoutDate] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isListener) return;
+    let active = true;
+    void supabase.rpc('next_withdrawal_date').then(({ data }) => {
+      if (active && typeof data === 'string') setNextPayoutDate(data);
+    });
+    return () => { active = false; };
+  }, [isListener]);
 
   const loadAll = useCallback(async () => {
     if (!profile?.id) return;
@@ -339,6 +349,9 @@ function WalletContent() {
                 <p className="text-xs text-gray-500 mt-1">
                   সর্বনিম্ন ১০০ কয়েন · ১ কয়েন = ১ টাকা
                 </p>
+                {nextPayoutDate && <p className="mt-1 text-xs text-slate-600">
+                  পরবর্তী পরিশোধের দিন {new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeZone: 'Asia/Dhaka' }).format(new Date(nextPayoutDate + 'T00:00:00Z'))}
+                </p>}
               </div>
             </div>
 
