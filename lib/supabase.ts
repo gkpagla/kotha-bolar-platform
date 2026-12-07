@@ -23,9 +23,9 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   },
 });
 
-/** Converts a local BD mobile number (01XXXXXXXXX) to E.164 for Supabase Phone Auth. */
-export function phoneToE164(phone: string): string {
-  return `+880${phone.slice(1)}`;
+/** Maps a phone number to a private, deterministic email identity so Auth works without Supabase Phone Provider. */
+export function phoneToAuthEmail(phone: string): string {
+  return `${phone}@users.kothabolar.invalid`;
 }
 
 /** Converts the user's phone + six-digit PIN into the Supabase password. */
