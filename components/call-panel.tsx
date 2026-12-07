@@ -181,6 +181,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
         });
         if (disposed) { stream.getTracks().forEach(t => t.stop()); return; }
         localStreamRef.current = stream;
+        setMuted(false); setCameraOff(false); setSoundNeedsTap(false);
         if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
         let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
@@ -221,9 +222,9 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
           }
           if (remoteVideoRef.current) {
             remoteVideoRef.current.srcObject = remote;
-            void remoteVideoRef.current.play().then(() => setSoundNeedsTap(false)).catch(() => setSoundNeedsTap(true));
+            void remoteVideoRef.current.play().catch(() => undefined);
           }
-          if (remoteAudioRef.current) {
+          if (remoteAudioRef.current && remote.getAudioTracks().length) {
             remoteAudioRef.current.srcObject = remote;
             void remoteAudioRef.current.play().then(() => setSoundNeedsTap(false)).catch(() => setSoundNeedsTap(true));
           }
@@ -276,18 +277,25 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
           }
         };
 
+        let signalQueue = Promise.resolve();
+        const enqueue = (row: any) => { signalQueue = signalQueue.then(() => processSignal(row)).catch(error => { console.error('Signal processing failed', error); }); return signalQueue; };
         const channel = supabase.channel('call-signals-' + callId)
           .on('postgres_changes', {
             event: 'INSERT', schema: 'public', table: 'call_signals',
             filter: 'call_id=eq.' + callId,
-          }, payload => { void processSignal(payload.new); })
+          }, payload => { if (payload.new.recipient_id === userId) void enqueue(payload.new); })
           .subscribe();
 
+        const pollSignals = async () => {
+        if (disposed) return;
         const { data: oldSignals } = await supabase.from('call_signals')
           .select('id, signal_type, payload')
           .eq('call_id', callId).eq('recipient_id', userId)
           .order('created_at', { ascending: true });
-        for (const row of oldSignals || []) await processSignal(row);
+        for (const row of oldSignals || []) await enqueue(row);
+        };
+        await pollSignals();
+        const signalTimer = setInterval(() => { void pollSignals(); }, 1000);
 
         if (role === 'caller' && !offerStarted.current) {
           offerStarted.current = true;
@@ -300,7 +308,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
           setStatus('অপর পক্ষের সঙ্গে সংযোগ হচ্ছে...');
         }
 
-        return () => { void supabase.removeChannel(channel); };
+        return () => { clearInterval(signalTimer); void supabase.removeChannel(channel); };
       } catch (error) {
         console.error('WebRTC setup failed:', error);
         await finish(true);
@@ -310,7 +318,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
     };
 
     let cleanupChannel: (() => void) | undefined;
-    void setup().then(cleanup => { cleanupChannel = cleanup; });
+    void setup().then(cleanup => { if (disposed) cleanup?.(); else cleanupChannel = cleanup; });
     return () => {
       disposed = true;
       cleanupChannel?.();
