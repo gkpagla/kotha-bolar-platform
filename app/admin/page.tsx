@@ -9,7 +9,7 @@ import {
 
 import AdminUserDirectory from '@/components/admin-user-directory';
 import { RequireAuth } from '@/components/tab-bar';
-import TopupChat from '@/components/topup-chat';
+import SupportChat from '@/components/support-chat';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 
@@ -32,7 +32,7 @@ type Payout = { id: string; coins: number; method: string; status: string; creat
 type Report = { id: string; reason: string; status: string; created_at: string };
 
 const views = [
-  { id: 'inbox', label: 'পেমেন্ট ইনবক্স', icon: Inbox },
+  { id: 'inbox', label: 'লাইভ চ্যাট', icon: Inbox },
   { id: 'users', label: 'ইউজার', icon: Users },
   { id: 'payouts', label: 'উত্তোলন', icon: ArrowDownToLine },
   { id: 'reports', label: 'রিপোর্ট', icon: Flag },
@@ -166,107 +166,159 @@ function PaymentReview({ request, onUpdate }: { request: Topup; onUpdate: () => 
   );
 }
 
-function PaymentInbox({ refresh }: { refresh: number }) {
-  const [requests, setRequests] = useState<Topup[]>([]);
-  const [counts, setCounts] = useState<Record<RequestStatus, number> | null>(null);
-  const [filter, setFilter] = useState<RequestStatus>('pending');
+type Thread = { user_id: string; nickname: string; blocked: boolean; last_message_at: string | null };
+
+function UserConversation({ userId, name, status, onUpdated }: {
+  userId: string; name: string; status?: Thread; onUpdated: () => void;
+}) {
+  const [payments, setPayments] = useState<Topup[]>([]);
+  const [paymentId, setPaymentId] = useState<string | null>(null);
+  const [blocking, setBlocking] = useState(false);
+  const [error, setError] = useState('');
+  const [paymentError, setPaymentError] = useState(false);
+
+  const loadPayments = useCallback(async () => {
+    const { data, error } = await supabase.from('topup_requests').select(fields).eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    setPaymentError(Boolean(error));
+    if (!error) setPayments((data ?? []) as Topup[]);
+  }, [userId]);
+
+  useEffect(() => {
+    void loadPayments();
+    const channel = supabase.channel('support-payments-' + userId).on('postgres_changes', {
+      event: '*', schema: 'public', table: 'topup_requests', filter: 'user_id=eq.' + userId,
+    }, () => void loadPayments()).subscribe((state) => {
+      if (state === 'SUBSCRIBED') void loadPayments();
+    });
+    return () => { void supabase.removeChannel(channel); };
+  }, [loadPayments, userId]);
+
+  async function toggleBlock() {
+    const blocked = !status?.blocked;
+    if (blocked && !window.confirm('এই ইউজারের নতুন কল, রিকোয়েস্ট ও মেসেজ বন্ধ করবেন?')) return;
+    setBlocking(true);
+    setError('');
+    const { error } = await supabase.rpc('admin_set_user_blocked', { p_user_id: userId, p_blocked: blocked });
+    setBlocking(false);
+    if (error) setError('ব্লক স্ট্যাটাস বদলানো যায়নি।');
+    else onUpdated();
+  }
+
+  const selectedPayment = payments.find((payment) => payment.id === paymentId);
+  return (
+    <div className="min-w-0 space-y-4">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0"><h2 className="break-words text-lg font-bold">{name}</h2><p className="break-all text-xs text-slate-600">{userId}</p></div>
+          <button disabled={blocking} type="button" onClick={() => void toggleBlock()}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-40">
+            {status?.blocked ? 'আনব্লক করুন' : 'ব্লক করুন'}
+          </button>
+        </div>
+        {error && <p role="alert" className="mt-2 text-sm text-rose-800">{error}</p>}
+        {status?.blocked && <p className="mt-2 text-sm text-rose-800">ইউজার ব্লক আছে।</p>}
+        <div className="mt-4"><SupportChat userId={userId} admin /></div>
+      </div>
+      {(payments.length > 0 || paymentError) && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="space-y-2 p-4">
+          <h3 className="font-bold">এই ইউজারের পেমেন্ট</h3>
+          {paymentError && <p role="alert" className="text-sm text-rose-800">পেমেন্ট রিকোয়েস্ট লোড হয়নি।</p>}
+          {payments.map((payment) => (
+            <button key={payment.id} type="button" aria-expanded={paymentId === payment.id} onClick={() => setPaymentId(paymentId === payment.id ? null : payment.id)}
+              className={`flex w-full flex-wrap justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm ${paymentId === payment.id ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200'}`}>
+              <span>{payment.package_name ?? 'কয়েন প্যাকেজ'} · {number.format(payment.coins)} কয়েন · ৳{number.format(payment.amount_bdt)}</span>
+              <span className="font-semibold">{payment.status === 'pending' ? 'অপেক্ষমাণ' : payment.status === 'approved' ? 'অনুমোদিত' : 'বাতিল'}</span>
+            </button>
+          ))}
+        </div>
+        {selectedPayment && <PaymentReview key={selectedPayment.id} request={selectedPayment} onUpdate={() => void loadPayments()} />}
+      </section>}
+    </div>
+  );
+}
+
+function SupportInbox({ refresh, selected, onSelect }: {
+  refresh: number;
+  selected: { id: string; name: string } | null;
+  onSelect: (selection: { id: string; name: string } | null) => void;
+}) {
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [activeThread, setActiveThread] = useState<Thread>();
   const [search, setSearch] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const results = await Promise.all((['pending', 'approved', 'rejected'] as const).map((state) =>
-      supabase.from('topup_requests').select(fields, { count: 'exact' }).eq('status', state).order('created_at', { ascending: false }).limit(50),
-    ));
-    const failed = results.some((result) => result.error);
-    setError(failed);
-    if (!failed) {
-      const [pending, approved, rejected] = results;
-      setCounts({ pending: pending.count ?? 0, approved: approved.count ?? 0, rejected: rejected.count ?? 0 });
-      setRequests(results.flatMap((result) => (result.data ?? []) as Topup[]));
+    let query = supabase.from('support_threads').select('user_id,nickname,blocked,last_message_at', { count: 'exact' });
+    const value = search.trim();
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) query = query.eq('user_id', value);
+    else if (value) query = query.ilike('nickname', '%' + value.replace(/[\%_]/g, '\$&') + '%');
+    const { data, error, count } = await query.order('last_message_at', { ascending: false, nullsFirst: false })
+      .order('user_id').range(offset, offset + 24);
+    setError(Boolean(error));
+    if (!error) {
+      setThreads(data ?? []);
+      setCount(count ?? 0);
     }
     setLoading(false);
-  }, []);
+  }, [offset, search]);
 
-  useEffect(() => { void load(); }, [load, refresh]);
+  const selectedId = selected?.id;
+  const loadSelected = useCallback(async () => {
+    if (!selectedId) return;
+    const { data } = await supabase.from('support_threads').select('user_id,nickname,blocked,last_message_at')
+      .eq('user_id', selectedId).maybeSingle();
+    setActiveThread((current) => data ?? (current?.user_id === selectedId ? current : undefined));
+  }, [selectedId]);
+
+  useEffect(() => { void load(); void loadSelected(); }, [load, loadSelected, refresh]);
   useEffect(() => {
-    const channel = supabase.channel('admin-payment-inbox')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'topup_requests' }, () => void load())
-      .subscribe((state) => { if (state === 'SUBSCRIBED') void load(); });
+    const channel = supabase.channel('admin-support-inbox').on('postgres_changes', {
+      event: '*', schema: 'public', table: 'support_threads',
+    }, () => { void load(); void loadSelected(); }).subscribe((state) => {
+      if (state === 'SUBSCRIBED') { void load(); void loadSelected(); }
+    });
     return () => { void supabase.removeChannel(channel); };
-  }, [load]);
-
-  const query = search.trim().toLowerCase();
-  const filtered = requests.filter((request) => request.status === filter &&
-    (!query || [request.id, request.user_id, request.package_name, request.transaction_id].some((value) => value?.toLowerCase().includes(query))));
-  const selected = requests.find((request) => request.id === selectedId);
+  }, [load, loadSelected]);
 
   return (
-    <div className="space-y-4 sm:space-y-6">
-      <div className="grid grid-cols-3 gap-2 sm:gap-4">
-        {(Object.entries(status) as [RequestStatus, typeof status.pending][]).map(([key, item]) => (
-          <button type="button" key={key} aria-pressed={key === filter}
-            onClick={() => { setFilter(key); setSelectedId(null); }}
-            className={`rounded-2xl border bg-white p-3 text-left sm:px-5 sm:py-4 ${key === filter ? 'border-indigo-500 ring-1 ring-indigo-500' : 'border-slate-200'}`}>
-            <span className={`mb-2 inline-flex rounded-lg p-1.5 ${item.tone}`}><item.icon size={16} /></span>
-            <span className="block text-xl font-bold text-slate-950 sm:text-2xl">{counts ? number.format(counts[key]) : '—'}</span>
-            <span className="block text-xs font-semibold text-slate-600 sm:text-sm">{item.label}</span>
-          </button>
-        ))}
-      </div>
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
-        <section className={`min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white ${selected ? 'hidden lg:block' : ''}`}>
-          <div className="space-y-3 border-b border-slate-100 p-4 sm:p-5">
-            <h2 className="text-lg font-bold">{status[filter].label} রিকোয়েস্ট</h2>
-            <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3">
-              <Search size={16} className="shrink-0 text-slate-500" />
-              <input aria-label="রিকোয়েস্ট খুঁজুন" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="আইডি, প্যাকেজ বা TrxID"
-                className="w-full min-w-0 bg-transparent py-2.5 text-sm focus:outline-none" />
-            </label>
-            {counts && counts[filter] > 50 && <p className="text-xs text-slate-600">সর্বশেষ ৫০টি রিকোয়েস্ট দেখানো হচ্ছে।</p>}
-          </div>
-          {error ? <p className="p-5 text-sm text-rose-800" role="alert">ইনবক্স লোড করা যায়নি।</p> : filtered.length === 0 ? (
-            <div className="grid justify-items-center gap-2 px-4 py-12 text-center">
-              <span className="rounded-2xl bg-indigo-50 p-4 text-indigo-700"><Inbox size={27} /></span>
-              <p className="mt-1 text-sm font-bold">{loading ? 'রিকোয়েস্ট লোড হচ্ছে…' : 'কোনো রিকোয়েস্ট নেই'}</p>
-              {!loading && !query && filter === 'pending' && <p className="max-w-xs text-sm text-slate-600">গ্রাহক কয়েন প্যাকেজ বেছে নিলে রিকোয়েস্ট ও চ্যাট এখানে আসবে।</p>}
-            </div>
-          ) : <ul className="max-h-[40rem] divide-y divide-slate-100 overflow-y-auto">
-            {filtered.map((request) => (
-              <li key={request.id}>
-                <button aria-expanded={request.id === selectedId} onClick={() => setSelectedId(request.id)}
-                  className={`flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-slate-50 ${request.id === selectedId ? 'bg-indigo-50' : ''}`}>
-                  <span className="rounded-xl bg-indigo-50 p-2.5 text-indigo-700"><Coins size={18} /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold">{request.package_name ?? 'কয়েন প্যাকেজ'}</span>
-                    <span className="text-xs text-slate-600">{number.format(request.coins)} কয়েন · {request.id.slice(0, 8)}</span>
-                  </span>
-                  <span className="shrink-0 text-sm font-bold tabular-nums">৳{number.format(request.amount_bdt)}</span>
-                  <ChevronRight size={16} className="shrink-0 text-slate-400" />
+    <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)]">
+      <section className={`min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white ${selected ? 'hidden lg:block' : ''}`}>
+        <label className="flex items-center gap-2 border-b border-slate-100 px-4"><Search size={17} />
+          <input aria-label="চ্যাট খুঁজুন" placeholder="নাম বা পূর্ণ ইউজার আইডি" value={search} maxLength={100}
+            onChange={(event) => { setSearch(event.target.value); setOffset(0); }} className="min-w-0 flex-1 py-3 text-sm focus:outline-none" />
+        </label>
+        {error ? <p role="alert" className="p-5 text-sm text-rose-800">ইনবক্স লোড হয়নি।</p>
+          : threads.length === 0 ? <div className="grid justify-items-center gap-3 px-4 py-12 text-center">
+            <Inbox size={28} className="text-indigo-700" />
+            <p className="text-sm text-slate-700">{loading ? 'চ্যাট লোড হচ্ছে…' : 'কোনো চ্যাট নেই। ইউজার তালিকা থেকেও চ্যাট শুরু করতে পারবেন।'}</p>
+          </div> : <ul className="divide-y divide-slate-100">
+            {threads.map((thread) => (
+              <li key={thread.user_id}>
+                <button type="button" aria-expanded={selectedId === thread.user_id}
+                  onClick={() => { setActiveThread(thread); onSelect({ id: thread.user_id, name: thread.nickname }); }}
+                  className={`flex w-full items-center justify-between gap-2 px-4 py-3 text-left ${selectedId === thread.user_id ? 'bg-indigo-50' : 'hover:bg-slate-50'}`}>
+                  <span className="min-w-0"><span className="block truncate text-sm font-bold">{thread.nickname}</span>
+                    <span className="text-xs text-slate-600">{thread.user_id.slice(0, 8)}{thread.blocked && ' · ব্লক'}</span></span>
+                  <ChevronRight size={16} className="shrink-0" />
                 </button>
               </li>
             ))}
           </ul>}
-        </section>
-
-        {selected ? (
-          <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 p-4 sm:p-5">
-              <button type="button" className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-indigo-700 lg:hidden" onClick={() => setSelectedId(null)}><ArrowLeft size={17} /> ইনবক্সে ফিরুন</button>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h2 className="text-lg font-bold">{selected.package_name ?? 'কয়েন প্যাকেজ'}</h2><p className="text-sm text-slate-600">{number.format(selected.coins)} কয়েন · ৳{number.format(selected.amount_bdt)}</p></div>
-                <span className={`rounded-full px-3 py-1 text-xs font-medium ${status[selected.status].tone}`}>{status[selected.status].label}</span>
-              </div>
-              <p className="mt-3 break-all text-xs text-slate-600">ইউজার আইডি {selected.user_id}</p>
-              <p className="mt-1 break-all text-xs text-slate-600">রিকোয়েস্ট আইডি {selected.id} · {date.format(new Date(selected.created_at))}</p>
-            </div>
-            <div className="p-3 pb-4 sm:px-5"><TopupChat key={selected.id} topupId={selected.id} isAdmin readOnly={selected.status !== 'pending'} /></div>
-            <PaymentReview key={selected.id} request={selected} onUpdate={() => void load()} />
-          </section>
-        ) : <div className="hidden min-h-60 place-items-center rounded-2xl border border-dashed border-slate-300 text-sm text-slate-600 lg:grid">চ্যাট খুলতে একটি রিকোয়েস্ট বেছে নিন।</div>}
-      </div>
+        {(offset > 0 || count > 25) && <div className="flex justify-between gap-2 border-t p-3 text-sm">
+          <button disabled={loading || offset === 0} onClick={() => setOffset(offset - 25)} className="rounded border px-3 py-1 disabled:opacity-30">আগের</button>
+          <button disabled={loading || offset + 25 >= count} onClick={() => setOffset(offset + 25)} className="rounded border px-3 py-1 disabled:opacity-30">পরের</button>
+        </div>}
+      </section>
+      {selected && <div className="min-w-0">
+        <button type="button" className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-indigo-700 lg:hidden" onClick={() => onSelect(null)}><ArrowLeft size={17} /> ইনবক্সে ফিরুন</button>
+        <UserConversation key={selected.id} userId={selected.id} name={selected.name} status={activeThread?.user_id === selected.id ? activeThread : undefined}
+          onUpdated={() => { void load(); void loadSelected(); }} />
+      </div>}
     </div>
   );
 }
@@ -316,6 +368,7 @@ function AdminContent() {
   const router = useRouter();
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [view, setView] = useState<View>('inbox');
+  const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
@@ -368,8 +421,8 @@ function AdminContent() {
         </nav>
         <main className="min-w-0 p-4 sm:p-7">
           <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{views.find((item) => item.id === view)?.label}</h1></div>
-          {view === 'inbox' && <PaymentInbox refresh={refresh} />}
-          {view === 'users' && <AdminUserDirectory refresh={refresh} />}
+          {view === 'inbox' && <SupportInbox refresh={refresh} selected={selected} onSelect={setSelected} />}
+          {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); setView('inbox'); }} />}
           {(view === 'payouts' || view === 'reports') && <OperationsList key={view} view={view} refresh={refresh} />}
           {view === 'settings' && <AdminPasswordForm />}
         </main>

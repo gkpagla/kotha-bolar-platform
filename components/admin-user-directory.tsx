@@ -25,7 +25,57 @@ const date = new Intl.DateTimeFormat('bn-BD', { dateStyle: 'short', timeZone: 'A
 const groups = { a: 'গ্রাহক', b: 'শ্রোতা', admin: 'অ্যাডমিন' };
 const pageSize = 25;
 
-export default function AdminUserDirectory({ refresh }: { refresh: number }) {
+function ManualCredit({ user, onCredit }: { user: UserRow; onCredit: (coins: number) => void }) {
+  const [saving, setSaving] = useState(false);
+  const [reference, setReference] = useState<string>();
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function credit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const coins = Number(fields.get('coins'));
+    if (!Number.isSafeInteger(coins) || coins <= 0) return;
+    const requestId = reference ?? crypto.randomUUID();
+    setReference(requestId);
+    setSaving(true);
+    setResult(null);
+    const { error } = await supabase.rpc('admin_credit_user', {
+      p_user_id: user.id, p_coins: coins, p_reason: String(fields.get('reason')), p_request_id: requestId,
+    });
+    setSaving(false);
+    if (error) {
+      setResult({ ok: false, text: 'কয়েন যোগ করা নিশ্চিত হয়নি। একই তথ্য দিয়ে আবার চেষ্টা করুন।' });
+    } else {
+      onCredit(coins);
+      form.reset();
+      setReference(undefined);
+      setResult({ ok: true, text: number.format(coins) + ' কয়েন যোগ হয়েছে।' });
+    }
+  }
+
+  return (
+    <details className="mt-4 rounded-xl border border-slate-200 p-3">
+      <summary className="cursor-pointer text-sm font-bold text-indigo-800">সরাসরি কয়েন যোগ করুন</summary>
+      <form onSubmit={credit} className="mt-3 grid gap-3">
+        <label className="grid gap-1 text-sm">কয়েনের পরিমাণ
+          <input name="coins" type="number" min="1" max="2147483647" step="1" required readOnly={Boolean(reference)}
+            className="min-w-0 rounded-lg border px-3 py-2" />
+        </label>
+        <label className="grid gap-1 text-sm">যোগ করার কারণ
+          <input name="reason" maxLength={200} required readOnly={Boolean(reference)} className="min-w-0 rounded-lg border px-3 py-2" />
+        </label>
+        <button disabled={saving} className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
+          {saving ? 'যোগ হচ্ছে…' : 'ওয়ালেটে কয়েন যোগ করুন'}
+        </button>
+        {result && <p role={result.ok ? 'status' : 'alert'} className={result.ok ? 'text-sm text-teal-800' : 'text-sm text-rose-800'}>{result.text}</p>}
+      </form>
+    </details>
+  );
+}
+
+export default function AdminUserDirectory({ refresh, onChat }: { refresh: number; onChat: (userId: string, nickname: string) => void }) {
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState('');
   const [group, setGroup] = useState('');
@@ -33,6 +83,7 @@ export default function AdminUserDirectory({ refresh }: { refresh: number }) {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activity, setActivity] = useState<Activity | null>(null);
+  const [activityRevision, setActivityRevision] = useState(0);
   const [activityError, setActivityError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -68,7 +119,7 @@ export default function AdminUserDirectory({ refresh }: { refresh: number }) {
         setActivityError(Boolean(error));
       });
     return () => { active = false; };
-  }, [selectedId, refresh]);
+  }, [selectedId, refresh, activityRevision]);
 
   function filter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,6 +194,14 @@ export default function AdminUserDirectory({ refresh }: { refresh: number }) {
               <div key={label} className="rounded-xl bg-slate-100 p-2.5"><dt>{label}</dt><dd className="mt-1 text-base font-bold">{typeof value === 'number' ? number.format(value) : '—'}</dd></div>
             ))}
           </dl>
+          {selected.role !== 'admin' && (
+            <button type="button" onClick={() => onChat(selected.id, selected.nickname)}
+              className="mr-2 mt-4 rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white">লাইভ চ্যাট খুলুন</button>
+          )}
+          {selected.role === 'a' && <ManualCredit key={selected.id} user={selected} onCredit={(coins) => {
+            setUsers((current) => current.map((entry) => entry.id === selected.id ? { ...entry, balance: (entry.balance ?? 0) + coins } : entry));
+            setActivityRevision((revision) => revision + 1);
+          }} />}
           {selected.role !== 'admin' && <button disabled={saving} onClick={() => void toggleVerification(selected)}
             className="mt-4 rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800 disabled:opacity-40">
             {selected.is_verified ? 'যাচাইকরণ প্রত্যাহার' : 'যাচাইকৃত হিসেবে চিহ্নিত করুন'}
