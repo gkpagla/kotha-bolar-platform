@@ -8,7 +8,7 @@ import {
   Circle, Users
 } from 'lucide-react';
 
-import { RequireAuth } from '@/components/tab-bar';
+import { RequireAuth, TabBar } from '@/components/tab-bar';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import CallPanel from '@/components/call-panel';
@@ -366,6 +366,8 @@ function DashboardContent() {
           </p>
         </footer>
       </div>
+
+      <TabBar active="home" />
     </main>
   );
 }
