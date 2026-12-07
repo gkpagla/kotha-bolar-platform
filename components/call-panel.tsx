@@ -104,6 +104,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
         .select('status').eq('id', requestId).maybeSingle();
       if (!alive || !req) return;
       if (req.status === 'rejected' || req.status === 'cancelled' || req.status === 'expired') {
+        stopMedia();
         setStatus('কল রিকোয়েস্ট গ্রহণ করা হয়নি।');
         setRequestId(null);
         setBusy(false);
@@ -122,17 +123,24 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
     void check();
     const timer = setInterval(() => { void check(); }, 1800);
     return () => { alive = false; clearInterval(timer); };
-  }, [role, requestId, callId]);
+  }, [role, requestId, callId, stopMedia]);
+
+  const prepareMedia = async (kind: 'audio' | 'video') => {
+    if (localStreamRef.current) return;
+    localStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: kind === 'video' });
+  };
 
   const startCall = async (kind: 'audio' | 'video') => {
     if (!peerId || busy) return;
     setBusy(true);
     setMediaType(kind);
     setStatus('কল রিকোয়েস্ট পাঠানো হচ্ছে...');
+    try { await prepareMedia(kind); } catch { setBusy(false); setStatus('মাইক ও ক্যামেরার অনুমতি দিন।'); return; }
     const { data, error } = await supabase.rpc('request_call', {
       p_listener_id: peerId, p_media_type: kind,
     });
     if (error || !data) {
+      stopMedia();
       setStatus(error?.message || 'রিকোয়েস্ট পাঠানো যায়নি।');
       setBusy(false);
       return;
@@ -153,10 +161,12 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
       setStatus(error ? 'রিকোয়েস্ট প্রত্যাখ্যান করা যায়নি।' : 'কল রিকোয়েস্ট প্রত্যাখ্যান করেছেন।');
       return;
     }
+    try { await prepareMedia(incoming.media_type); } catch { setBusy(false); setStatus('মাইক ও ক্যামেরার অনুমতি দিন।'); return; }
     const { data, error } = await supabase.rpc('respond_call', {
       p_request_id: incoming.id, p_accept: true,
     });
     if (error || !data) {
+      stopMedia();
       setStatus(error?.message || 'কল গ্রহণ করা যায়নি।');
       setBusy(false);
       return;
@@ -176,7 +186,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
 
     const setup = async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        const stream = localStreamRef.current ?? await navigator.mediaDevices.getUserMedia({
           audio: true, video: mediaType === 'video',
         });
         if (disposed) { stream.getTracks().forEach(t => t.stop()); return; }
@@ -378,7 +388,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
           className="flex-1 rounded-lg bg-rose-50 text-rose-700 px-3 py-2 text-xs font-bold disabled:opacity-50">
           <span className="inline-flex items-center gap-1"><Video size={14}/> Video Call</span>
         </button>
-        {status && <span className="sr-only">{status}</span>}
+        {status && <span className="text-xs text-red-600">{status}</span>}
       </div>
     );
   }
