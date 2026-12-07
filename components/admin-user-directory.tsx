@@ -26,7 +26,7 @@ const date = new Intl.DateTimeFormat('bn-BD', { dateStyle: 'short', timeZone: 'A
 const groups = { a: 'গ্রাহক', b: 'শ্রোতা', admin: 'অ্যাডমিন' };
 const pageSize = 25;
 
-function ManualCredit({ user, onCredit }: { user: UserRow; onCredit: (coins: number) => void }) {
+function ManualCredit({ user, onCredit }: { user: UserRow; onCredit: () => void }) {
   const [saving, setSaving] = useState(false);
   const [reference, setReference] = useState<string>();
   const [direction, setDirection] = useState('credit');
@@ -48,13 +48,21 @@ function ManualCredit({ user, onCredit }: { user: UserRow; onCredit: (coins: num
     setSaving(true);
     setResult(null);
     const { error } = await supabase.rpc('admin_adjust_cash', {
-      p_user_id: user.id, p_paisa: adjustment, p_reason: String(fields.get('reason')), p_request_id: requestId,
+      p_id: requestId, p_user: user.id, p_paisa: adjustment, p_reason: String(fields.get('reason')),
     });
     setSaving(false);
     if (error) {
-      setResult({ ok: false, text: 'টাকা যোগ করা নিশ্চিত হয়নি। একই তথ্য দিয়ে আবার চেষ্টা করুন।' });
+      if (error.message.includes('Insufficient cash balance')) {
+        setReference(undefined);
+        setResult({ ok: false, text: 'টাকা কাটার জন্য ওয়ালেটে যথেষ্ট ব্যালেন্স নেই।' });
+      } else if (error.code === '42501') {
+        setReference(undefined);
+        setResult({ ok: false, text: 'ওয়ালেট সমন্বয়ের জন্য অ্যাডমিন অ্যাকাউন্টে আবার লগইন করুন।' });
+      } else {
+        setResult({ ok: false, text: 'ওয়ালেট সমন্বয় নিশ্চিত হয়নি। একই তথ্য দিয়ে আবার চেষ্টা করুন।' });
+      }
     } else {
-      onCredit(adjustment);
+      onCredit();
       form.reset();
       setReference(undefined);
       setResult({ ok: true, text: taka(amount) + (adjustment>0 ? ' যোগ হয়েছে।' : ' কাটা হয়েছে।') });
@@ -115,7 +123,7 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
         setLoading(false);
       });
     return () => { active = false; };
-  }, [search, group, offset, refresh]);
+  }, [search, group, offset, refresh, activityRevision]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -214,10 +222,7 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
             <button type="button" onClick={() => onChat(selected.id, selected.nickname)}
               className="mr-2 mt-4 rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white">লাইভ চ্যাট খুলুন</button>
           )}
-          {selected.role === 'a' && <ManualCredit key={selected.id} user={selected} onCredit={(coins) => {
-            setUsers((current) => current.map((entry) => entry.id === selected.id ? { ...entry, balance: (entry.balance ?? 0) + coins } : entry));
-            setActivityRevision((revision) => revision + 1);
-          }} />}
+          {selected.role === 'a' && <ManualCredit key={selected.id} user={selected} onCredit={() => setActivityRevision((revision) => revision + 1)} />}
           {selected.role !== 'admin' && <button disabled={saving} onClick={() => void toggleVerification(selected)}
             className="mt-4 rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800 disabled:opacity-40">
             {selected.is_verified ? 'যাচাইকরণ প্রত্যাহার' : 'যাচাইকৃত হিসেবে চিহ্নিত করুন'}
