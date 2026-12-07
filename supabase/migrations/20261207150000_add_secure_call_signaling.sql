@@ -51,6 +51,8 @@ grant select, insert on public.call_signals to authenticated;
 -- Remove the broad client-side update policy. State transitions are performed
 -- only by the participant-checked RPC functions below.
 drop policy if exists call_requests_update_parties on public.call_requests;
+-- All new call requests must pass through the role and availability checked RPC.
+drop policy if exists call_requests_insert_caller on public.call_requests;
 
 create or replace function public.request_call(p_listener_id uuid, p_media_type text default 'video')
 returns uuid
