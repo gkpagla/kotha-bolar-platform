@@ -42,6 +42,7 @@ export default function CallPanel({ role, userId, peerId, peerName }: CallPanelP
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const remoteDescriptionReady = useRef(false);
   const pendingCandidates = useRef<RTCIceCandidateInit[]>([]);
   const handledSignals = useRef<Set<string>>(new Set());
@@ -56,6 +57,7 @@ export default function CallPanel({ role, userId, peerId, peerName }: CallPanelP
     remoteStreamRef.current = null;
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
     remoteDescriptionReady.current = false;
     pendingCandidates.current = [];
     handledSignals.current.clear();
@@ -71,8 +73,7 @@ export default function CallPanel({ role, userId, peerId, peerName }: CallPanelP
       }).then(() => undefined);
       await supabase.rpc('finish_call', { p_call_id: callId });
     } else if (requestId && role === 'caller') {
-      await supabase.from('call_requests').update({ status: 'cancelled' })
-        .eq('id', requestId).eq('caller_id', userId);
+      await supabase.rpc('cancel_call_request', { p_request_id: requestId });
     }
     stopMedia();
     setCallId(null);
@@ -190,6 +191,7 @@ export default function CallPanel({ role, userId, peerId, peerName }: CallPanelP
         pcRef.current = pc;
         remoteStreamRef.current = new MediaStream();
         if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStreamRef.current;
+        if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteStreamRef.current;
         stream.getTracks().forEach(track => pc.addTrack(track, stream));
         pc.ontrack = event => {
           event.streams[0]?.getTracks().forEach(track => {
@@ -333,7 +335,7 @@ export default function CallPanel({ role, userId, peerId, peerName }: CallPanelP
           )}
           {mediaType === 'audio' && (
             <>
-              <audio ref={remoteVideoRef as React.RefObject<HTMLVideoElement>} autoPlay />
+              <audio ref={remoteAudioRef} autoPlay />
               <video ref={localVideoRef} muted autoPlay playsInline className="hidden"/>
             </>
           )}
