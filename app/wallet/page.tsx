@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Coins, Wallet, RefreshCw, Smartphone, ArrowDownToLine,
+  Coins, Wallet, RefreshCw, ArrowDownToLine,
   ArrowUpFromLine, ReceiptText, Loader2, BadgeCheck, Clock3, XCircle,
 } from 'lucide-react';
 
@@ -10,8 +10,6 @@ import { RequireAuth, TabBar } from '@/components/tab-bar';
 import TopupChat from '@/components/topup-chat';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
-
-const BKASH_NUMBER = '01700-000000';
 
 interface CoinPackage {
   id: string;
@@ -30,11 +28,9 @@ interface Transaction {
 
 interface TopupRequest {
   id: string;
-  user_id: string;
   amount_bdt: number;
   coins: number;
-  method: string;
-  transaction_id: string;
+  package_name: string | null;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
 }
@@ -81,12 +77,9 @@ function WalletContent() {
   const [topups, setTopups] = useState<TopupRequest[]>([]);
   const [payouts, setPayouts] = useState<PayoutRequest[]>([]);
 
-  const [selected, setSelected] = useState<CoinPackage | null>(null);
-  const [method, setMethod] = useState<'bkash' | 'nagad' | 'rocket'>('bkash');
-  const [senderNumber, setSenderNumber] = useState('');
-  const [transactionId, setTransactionId] = useState('');
-  const [topupMsg, setTopupMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingPackage, setSubmittingPackage] = useState<string | null>(null);
+  const [topupError, setTopupError] = useState(false);
+  const [activeTopupId, setActiveTopupId] = useState<string | null>(null);
 
   const [payoutCoins, setPayoutCoins] = useState('');
   const [payoutMethod, setPayoutMethod] = useState<'bkash' | 'nagad' | 'rocket'>('bkash');
@@ -128,7 +121,7 @@ function WalletContent() {
         .limit(30),
       supabase
         .from('topup_requests')
-        .select('id, user_id, amount_bdt, coins, method, transaction_id, status, created_at')
+        .select('id, amount_bdt, coins, package_name, status, created_at')
         .order('created_at', { ascending: false })
         .limit(10),
       supabase
@@ -147,42 +140,33 @@ function WalletContent() {
     void loadAll();
   }, [loadAll]);
 
-  const submitTopup = async () => {
-    if (!selected || !profile?.id) return;
-    setTopupMsg(null);
+  useEffect(() => {
+    if (!profile?.id || isListener) return;
+    const channel = supabase.channel('wallet-topups-' + profile.id)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'topup_requests',
+        filter: 'user_id=eq.' + profile.id,
+      }, () => void loadAll())
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [profile?.id, isListener, loadAll]);
 
-    if (!/^01\d{9}$/.test(senderNumber.replace(/[-\s]/g, ''))) {
-      setTopupMsg({ ok: false, text: 'সঠিক ১১ ডিজিটের ফোন নম্বর দিন' });
+  const startTopup = async (pkg: CoinPackage) => {
+    if (submittingPackage) return;
+    setTopupError(false);
+    setSubmittingPackage(pkg.id);
+
+    const { data, error } = await supabase.rpc('start_topup_chat', { p_package_id: pkg.id }).single<TopupRequest>();
+    setSubmittingPackage(null);
+    if (error || !data) {
+      setTopupError(true);
       return;
     }
-    if (transactionId.trim().length < 4) {
-      setTopupMsg({ ok: false, text: 'ট্রানজেকশন আইডি লিখুন' });
-      return;
-    }
 
-    setSubmitting(true);
-    const { error } = await supabase.from('topup_requests').insert({
-      user_id: profile.id,
-      amount_bdt: selected.price_bdt,
-      coins: selected.coins,
-      method,
-      sender_number: senderNumber.replace(/[-\s]/g, ''),
-      transaction_id: transactionId.trim(),
-    });
-    setSubmitting(false);
-
-    if (error) {
-      setTopupMsg({ ok: false, text: 'রিকোয়েস্ট পাঠানো যায়নি, আবার চেষ্টা করুন' });
-      return;
-    }
-    setTopupMsg({
-      ok: true,
-      text: 'রিকোয়েস্ট পাঠানো হয়েছে। যাচাই হলে কয়েন যোগ হবে।',
-    });
-    setSelected(null);
-    setSenderNumber('');
-    setTransactionId('');
-    void loadAll();
+    setTopups((previous) => [data, ...previous.filter((request) => request.id !== data.id)]);
+    setActiveTopupId(data.id);
   };
 
   const submitPayout = async () => {
@@ -274,7 +258,7 @@ function WalletContent() {
               <div>
                 <h3 className="font-bold">কয়েন কিনুন</h3>
                 <p className="text-xs text-gray-500 mt-1">
-                  প্যাকেজ বেছে নিয়ে বিকাশ/নগদ পেমেন্ট করুন
+                  প্যাকেজ বেছে নিলে পেমেন্টের জন্য অ্যাডমিনের সাথে চ্যাট খুলবে
                 </p>
               </div>
             </div>
@@ -286,86 +270,22 @@ function WalletContent() {
                 {packages.map((pkg) => (
                   <button
                     key={pkg.id}
-                    onClick={() => {
-                      setSelected(pkg);
-                      setTopupMsg(null);
-                    }}
-                    className={`rounded-2xl border-2 p-4 text-left transition-colors ${
-                      selected?.id === pkg.id
-                        ? 'border-orange-500 bg-orange-50'
-                        : 'border-gray-100 bg-white'
-                    }`}
+                    onClick={() => void startTopup(pkg)}
+                    disabled={submittingPackage !== null}
+                    className="rounded-2xl border-2 border-gray-100 bg-white p-4 text-left disabled:opacity-50"
                   >
                     <p className="text-lg font-extrabold text-orange-600">
                       {pkg.coins.toLocaleString('en-US')}
                     </p>
-                    <p className="text-xs text-gray-500 mt-0.5">কয়েন</p>
+                    <p className="text-xs text-gray-500 mt-0.5">কয়েন · {pkg.name}</p>
                     <p className="text-sm font-bold mt-2">৳ {pkg.price_bdt}</p>
                   </button>
                 ))}
               </div>
             )}
 
-            {selected && (
-              <div className="mt-5 rounded-2xl bg-gray-50 p-4 space-y-3">
-                <p className="text-sm font-bold">
-                  ৳ {selected.price_bdt} পাঠান এই নম্বরে:
-                </p>
-                <p className="text-xl font-extrabold text-orange-600 tracking-wide">
-                  {BKASH_NUMBER}
-                  <span className="text-xs font-normal text-gray-500 ml-2">
-                    ({method === 'bkash' ? 'বিকাশ' : method === 'nagad' ? 'নগদ' : 'রকেট'} পার্সোনাল)
-                  </span>
-                </p>
-
-                <div className="flex gap-2">
-                  {(['bkash', 'nagad', 'rocket'] as const).map((m) => (
-                    <button
-                      key={m}
-                      onClick={() => setMethod(m)}
-                      className={`flex-1 rounded-lg py-2 text-xs font-bold border ${
-                        method === m
-                          ? 'bg-orange-500 text-white border-orange-500'
-                          : 'bg-white text-gray-600 border-gray-200'
-                      }`}
-                    >
-                      {m === 'bkash' ? 'বিকাশ' : m === 'nagad' ? 'নগদ' : 'রকেট'}
-                    </button>
-                  ))}
-                </div>
-
-                <input
-                  value={senderNumber}
-                  onChange={(e) => setSenderNumber(e.target.value.replace(/[^\d-]/g, ''))}
-                  placeholder="যে নম্বর থেকে পাঠিয়েছেন"
-                  maxLength={13}
-                  inputMode="numeric"
-                  className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm"
-                />
-                <input
-                  value={transactionId}
-                  onChange={(e) => setTransactionId(e.target.value)}
-                  placeholder="ট্রানজেকশন আইডি"
-                  maxLength={20}
-                  className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm"
-                />
-
-                <button
-                  onClick={() => void submitTopup()}
-                  disabled={submitting}
-                  className="w-full rounded-xl bg-orange-500 text-white py-3 text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {submitting ? <Loader2 size={16} className="animate-spin" /> : <Smartphone size={16} />}
-                  পেমেন্ট জানান
-                </button>
-              </div>
-            )}
-
-            {topupMsg && (
-              <p className={`mt-3 text-xs ${topupMsg.ok ? 'text-green-600' : 'text-red-500'}`}>
-                {topupMsg.text}
-              </p>
-            )}
+            {submittingPackage && <p role="status" className="mt-3 text-xs">চ্যাট খোলা হচ্ছে…</p>}
+            {topupError && <p role="alert" className="mt-3 text-xs text-red-600">চ্যাট খোলা যায়নি। আবার চেষ্টা করুন।</p>}
 
             {topups.length > 0 && (
               <div className="mt-5 space-y-2">
@@ -377,18 +297,26 @@ function WalletContent() {
                       <div className="flex items-center justify-between">
                         <div>
                           <p className="text-sm font-medium">
-                            {t.coins} কয়েন — ৳ {t.amount_bdt}
+                            {t.package_name && t.package_name + ' · '}{t.coins} কয়েন · ৳ {t.amount_bdt}
                           </p>
                           <p className="text-[11px] text-gray-400">
-                            TrxID: {t.transaction_id} · {timeAgoBn(t.created_at)}
+                            {timeAgoBn(t.created_at)}
                           </p>
                         </div>
                         <span className={`text-[11px] font-bold px-2 py-1 rounded-full ${badge.cls}`}>
                           {badge.label}
                         </span>
                       </div>
-                      {t.status === 'pending' && (
-                        <TopupChat topupId={t.id} ownerId={t.user_id} />
+                      <button
+                        type="button"
+                        aria-expanded={activeTopupId === t.id}
+                        onClick={() => setActiveTopupId(activeTopupId === t.id ? null : t.id)}
+                        className="mt-2 text-sm font-medium text-orange-700"
+                      >
+                        {activeTopupId === t.id ? 'চ্যাট বন্ধ করুন' : 'চ্যাট দেখুন'}
+                      </button>
+                      {activeTopupId === t.id && (
+                        <TopupChat key={t.id} topupId={t.id} readOnly={t.status !== 'pending'} />
                       )}
                     </div>
                   );

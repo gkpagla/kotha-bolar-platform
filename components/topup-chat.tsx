@@ -13,16 +13,17 @@ interface ChatMessage {
 
 interface TopupChatProps {
   topupId: string;
-  ownerId: string;
+  readOnly?: boolean;
   isAdmin?: boolean;
 }
 
 /** Live chat attached to a coin-purchase request. Realtime via Supabase. */
-export default function TopupChat({ topupId, ownerId, isAdmin = false }: TopupChatProps) {
+export default function TopupChat({ topupId, isAdmin = false, readOnly = false }: TopupChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
   const [userId, setUserId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -31,13 +32,23 @@ export default function TopupChat({ topupId, ownerId, isAdmin = false }: TopupCh
   }, []);
 
   const load = useCallback(async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('topup_messages')
       .select('id, sender_id, body, created_at')
       .eq('topup_id', topupId)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(200);
-    setMessages(data || []);
+    if (error) {
+      setError('চ্যাট লোড হয়নি। আবার চেষ্টা করুন।');
+    } else {
+      setMessages((previous) => {
+        const fetched = (data ?? []).reverse();
+        const ids = new Set(fetched.map((message) => message.id));
+        const latest = [...fetched, ...previous.filter((message) => !ids.has(message.id))];
+        latest.sort((first, second) => first.created_at.localeCompare(second.created_at));
+        return latest.slice(-200);
+      });
+    }
     setLoading(false);
   }, [topupId]);
 
@@ -59,7 +70,9 @@ export default function TopupChat({ topupId, ownerId, isAdmin = false }: TopupCh
           setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]));
         },
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') void load();
+      });
 
     return () => {
       void supabase.removeChannel(channel);
@@ -72,7 +85,8 @@ export default function TopupChat({ topupId, ownerId, isAdmin = false }: TopupCh
 
   const send = async () => {
     const body = draft.trim();
-    if (!body || !userId || sending) return;
+    if (!body || !userId || sending || readOnly) return;
+    setError('');
     setSending(true);
     const { error } = await supabase.from('topup_messages').insert({
       topup_id: topupId,
@@ -80,7 +94,11 @@ export default function TopupChat({ topupId, ownerId, isAdmin = false }: TopupCh
       body: body.slice(0, 1000),
     });
     setSending(false);
-    if (!error) setDraft('');
+    if (error) setError('মেসেজ পাঠানো যায়নি। আবার চেষ্টা করুন।');
+    else {
+      setDraft('');
+      void load();
+    }
   };
 
   return (
@@ -128,7 +146,8 @@ export default function TopupChat({ topupId, ownerId, isAdmin = false }: TopupCh
         <div ref={bottomRef} />
       </div>
 
-      <div className="flex gap-2 p-2 bg-white border-t border-gray-100">
+      {error && <p role="alert" className="px-3 py-2 text-xs text-red-600">{error}</p>}
+      {!readOnly && <div className="flex gap-2 p-2 bg-white border-t border-gray-100">
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -150,7 +169,7 @@ export default function TopupChat({ topupId, ownerId, isAdmin = false }: TopupCh
         >
           {sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

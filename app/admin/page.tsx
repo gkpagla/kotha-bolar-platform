@@ -17,12 +17,11 @@ interface TopupRow {
   user_id: string;
   amount_bdt: number;
   coins: number;
-  method: string;
-  sender_number: string;
-  transaction_id: string;
+  package_name: string | null;
+  method: string | null;
+  transaction_id: string | null;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
-  profiles?: { nickname: string } | null;
 }
 
 interface PayoutRow {
@@ -67,6 +66,8 @@ function AdminContent() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [checking, setChecking] = useState(true);
 
+  const [topupLoadError, setTopupLoadError] = useState(false);
+  const [openTopupId, setOpenTopupId] = useState<string | null>(null);
   const [topups, setTopups] = useState<TopupRow[]>([]);
   const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
@@ -77,10 +78,10 @@ function AdminContent() {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    const [{ data: tops }, { data: pays }, { data: reps }, { data: usrs }] = await Promise.all([
+    const [{ data: tops, error: topsError }, { data: pays }, { data: reps }, { data: usrs }] = await Promise.all([
       supabase
         .from('topup_requests')
-        .select('*, profiles(nickname)')
+        .select('id, user_id, amount_bdt, coins, package_name, method, transaction_id, status, created_at')
         .order('created_at', { ascending: false })
         .limit(50),      supabase
         .from('payout_requests')
@@ -98,7 +99,8 @@ function AdminContent() {
         .order('created_at', { ascending: false })
         .limit(100),
     ]);
-    setTopups((tops as TopupRow[]) || []);
+    setTopupLoadError(Boolean(topsError));
+    if (tops) setTopups(tops);
     setPayouts((pays as PayoutRow[]) || []);
     setReports(reps || []);
     setUsers((usrs as UserRow[]) || []);
@@ -114,6 +116,20 @@ function AdminContent() {
     };
     void check();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const channel = supabase.channel('admin-topup-requests')
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'topup_requests',
+      }, () => void loadAll())
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') void loadAll();
+      });
+    return () => { void supabase.removeChannel(channel); };
+  }, [isAdmin, loadAll]);
 
   const run = async (id: string, fn: string, args: Record<string, unknown>) => {
     setActing(id);
@@ -188,55 +204,67 @@ function AdminContent() {
             <Coins size={18} className="text-orange-600" /> কয়েন ক্রয় রিকোয়েস্ট
             <span className="text-xs font-normal text-gray-400">({pendingTopups.length} টি অপেক্ষমাণ)</span>
           </h2>
-          {pendingTopups.length === 0 ? (
-            <p className="text-sm text-gray-500 mt-4">কোনো অপেক্ষমাণ রিকোয়েস্ট নেই।</p>
-          ) : (
-            <div className="mt-4 space-y-2">
-              {pendingTopups.map((t) => (
-                <div key={t.id} className="rounded-xl border border-gray-100 p-3">
-                  <div className="flex justify-between items-start gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold">
-                        {t.profiles?.nickname || 'ইউজার'} — {t.coins} কয়েন · ৳ {t.amount_bdt}
-                      </p>
-                      <p className="text-[11px] text-gray-400 mt-0.5 break-all">
-                        {t.method} · {t.sender_number} · TrxID {t.transaction_id} · {timeAgoBn(t.created_at)}
-                      </p>
-                    </div>
-                    <div className="flex gap-2 shrink-0">
-                      <button
-                        onClick={() => void run(t.id, 'approve_topup', { p_request_id: t.id })}
-                        disabled={acting === t.id}
-                        className="p-2 rounded-lg bg-green-50 text-green-600"
-                        aria-label="অনুমোদন"
-                      >
-                        {acting === t.id ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-                      </button>
-                      <button
-                        onClick={() => void run(t.id, 'reject_topup', { p_request_id: t.id })}
-                        disabled={acting === t.id}
-                        className="p-2 rounded-lg bg-red-50 text-red-600"
-                        aria-label="বাতিল"
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-                  </div>
-                  <TopupChat topupId={t.id} ownerId={t.user_id} isAdmin />
+          {topupLoadError && <p role="alert" className="mt-3 text-sm text-red-600">পেমেন্ট রিকোয়েস্ট লোড হয়নি।</p>}
+          {!topupLoadError && topups.length === 0 && (
+            <p className="mt-4 text-sm text-gray-500">কোনো রিকোয়েস্ট নেই।</p>
+          )}
+          <div className="mt-4 space-y-2">
+            {topups.map((request) => {
+              const pending = request.status === 'pending';
+              const isOpen = openTopupId === request.id;
+              return (
+                <div key={request.id} className="rounded-xl border border-gray-100 p-3">
+                  <button type="button" aria-expanded={isOpen}
+                    onClick={() => setOpenTopupId(isOpen ? null : request.id)}
+                    className="w-full text-left text-sm font-semibold">
+                    {request.package_name && request.package_name + ' · '}
+                    {request.coins} কয়েন · ৳ {request.amount_bdt} · {pending ? 'অপেক্ষমাণ' : request.status === 'approved' ? 'অনুমোদিত' : 'বাতিল'}
+                  </button>
+                  <p className="mt-2 break-all text-xs text-gray-600">
+                    {request.id} · {timeAgoBn(request.created_at)}
+                  </p>
+                  {request.transaction_id && (
+                    <p className="mt-1 text-xs text-gray-600">{request.method} · {request.transaction_id}</p>
+                  )}
+                  {isOpen && <TopupChat topupId={request.id} isAdmin readOnly={!pending} />}
+                  {isOpen && pending && (
+                    <form className="mt-3 space-y-2" onSubmit={(event) => {
+                      event.preventDefault();
+                      const payment = new FormData(event.currentTarget);
+                      void run(request.id, 'approve_topup', {
+                        p_request_id: request.id,
+                        p_method: payment.get('method'),
+                        p_transaction_id: payment.get('reference'),
+                      });
+                    }}>
+                      <label className="block text-xs font-medium">
+                        পেমেন্ট মাধ্যম
+                        <select name="method" defaultValue={request.method ?? 'bkash'} className="ml-2 rounded border px-2 py-1">
+                          <option value="bkash">বিকাশ</option>
+                          <option value="nagad">নগদ</option>
+                          <option value="rocket">রকেট</option>
+                        </select>
+                      </label>
+                      <label className="block text-xs font-medium">
+                        যাচাইকৃত ট্রানজেকশন আইডি
+                        <input name="reference" required pattern="[A-Za-z0-9]{4,40}" defaultValue={request.transaction_id ?? ''}
+                          className="mt-1 block w-full rounded border px-2 py-1" />
+                      </label>
+                      <div className="flex gap-2">
+                        <button type="submit" disabled={acting === request.id} className="rounded bg-green-50 px-3 py-2 text-sm text-green-700">
+                          পেমেন্ট যাচাই করে অনুমোদন
+                        </button>
+                        <button type="button" disabled={acting === request.id} className="rounded bg-red-50 px-3 py-2 text-sm text-red-700"
+                          onClick={() => void run(request.id, 'reject_topup', { p_request_id: request.id })}>
+                          বাতিল
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
-              ))}
-            </div>
-          )}
-
-          {doneTopups.length > 0 && (
-            <div className="mt-3 space-y-1">
-              {doneTopups.slice(0, 8).map((t) => (
-                <p key={t.id} className="text-[11px] text-gray-400">
-                  {t.coins} কয়েন — {t.status === 'approved' ? 'অনুমোদিত' : 'বাতিল'}
-                </p>
-              ))}
-            </div>
-          )}
+              );
+            })}
+          </div>
         </section>
 
         {/* Payouts */}
