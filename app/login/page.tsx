@@ -15,6 +15,7 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [factorId, setFactorId] = useState<string | null>(null);
+  const [pendingFactorId, setPendingFactorId] = useState('');
   const [setup, setSetup] = useState<{ id: string; secret: string } | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -43,7 +44,12 @@ export default function AdminLoginPage() {
       const factors = await supabase.auth.mfa.listFactors();
       if (!active) return;
       if (factors.error) setError('অথেন্টিকেটর লোড করা যায়নি।');
-      else setFactorId(factors.data.totp[0]?.id ?? '');
+      else {
+        setFactorId(factors.data.totp[0]?.id ?? '');
+        setPendingFactorId(factors.data.all.find(
+          (factor) => factor.factor_type === 'totp' && factor.status === 'unverified',
+        )?.id ?? '');
+      }
     };
     void check();
     return () => { active = false; };
@@ -75,15 +81,49 @@ export default function AdminLoginPage() {
   async function enroll() {
     setWorking(true);
     setError('');
-    const result = await supabase.auth.mfa.enroll({ factorType: 'totp' });
+    const factors = await supabase.auth.mfa.listFactors();
+    if (factors.error) {
+      setWorking(false);
+      setError('অথেন্টিকেটর লোড করা যায়নি। আবার চেষ্টা করুন।');
+      return;
+    }
+    const verified = factors.data.totp[0];
+    if (verified) {
+      setFactorId(verified.id);
+      setWorking(false);
+      return;
+    }
+    const unfinished = factors.data.all.find(
+      (factor) => factor.id === pendingFactorId && factor.factor_type === 'totp' && factor.status === 'unverified',
+    );
+    if (unfinished) {
+      const { error } = await supabase.auth.mfa.unenroll({ factorId: unfinished.id });
+      if (error) {
+        setWorking(false);
+        setError('অসম্পূর্ণ সেটআপ রিসেট করা যায়নি। আবার চেষ্টা করুন।');
+        return;
+      }
+      setPendingFactorId('');
+      setCode('');
+    }
+
+    const result = await supabase.auth.mfa.enroll({ factorType: 'totp', issuer: 'Kotha Bolar Admin' });
     setWorking(false);
-    if (result.error) setError('অথেন্টিকেটর সেটআপ শুরু করা যায়নি।');
+    if (result.error) {
+      if (result.error.code === 'mfa_factor_name_conflict') {
+        const updated = await supabase.auth.mfa.listFactors();
+        setPendingFactorId(updated.data?.all.find(
+          (factor) => factor.factor_type === 'totp' && factor.status === 'unverified',
+        )?.id ?? '');
+        setError('একটি সেটআপ আগে শুরু হয়েছিল। আগের কোড দিন অথবা নতুন সেটআপ শুরু করুন।');
+      } else setError('অথেন্টিকেটর সেটআপ শুরু করা যায়নি।');
+    }
     else setSetup({ id: result.data.id, secret: result.data.totp.secret });
   }
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const id = setup?.id ?? factorId;
+    const id = setup?.id || factorId || pendingFactorId;
     if (!id) return;
     setWorking(true);
     setError('');
@@ -97,6 +137,7 @@ export default function AdminLoginPage() {
     await supabase.auth.signOut({ scope: 'local' });
     setSetup(null);
     setFactorId(null);
+    setPendingFactorId('');
     setCode('');
   }
 
@@ -126,8 +167,15 @@ export default function AdminLoginPage() {
       ) : profile?.role === 'admin' && (
         <>
           {factorId === null && !error && <p role="status">দ্বিতীয় ধাপ যাচাই হচ্ছে…</p>}
-          {factorId === '' && !setup && <Button disabled={working} onClick={() => void enroll()}>অথেন্টিকেটর সেটআপ করুন</Button>}
-          {(factorId || setup) && (
+          {factorId === '' && !setup && (
+            <Button disabled={working} onClick={() => void enroll()}>
+              {pendingFactorId ? 'নতুন সেটআপ শুরু করুন' : 'অথেন্টিকেটর সেটআপ করুন'}
+            </Button>
+          )}
+          {pendingFactorId && !factorId && !setup && (
+            <p className="text-sm">আগের সেটআপ কী অ্যাপে যোগ করে থাকলে সেই কোড দিন। কীটি না থাকলে নতুন সেটআপ শুরু করুন।</p>
+          )}
+          {(factorId || pendingFactorId || setup) && (
             <form onSubmit={verify} className="grid gap-3">
               {setup && <p className="break-all text-sm">
                 অথেন্টিকেটর অ্যাপে সময়ভিত্তিক অ্যাকাউন্ট যোগ করে এই সেটআপ কী দিন। <code className="select-all font-semibold">{setup.secret}</code>
