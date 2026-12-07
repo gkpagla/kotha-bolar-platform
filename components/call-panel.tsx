@@ -298,6 +298,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
         return () => { void supabase.removeChannel(channel); };
       } catch (error) {
         console.error('WebRTC setup failed:', error);
+        await finish(true);
         setStatus(error instanceof Error ? error.message : 'মাইক্রোফোন/ক্যামেরা চালু করা যায়নি।');
         setActive(false);
       }
