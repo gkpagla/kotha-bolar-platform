@@ -8,11 +8,13 @@ import {
 } from 'lucide-react';
 
 import { RequireAuth } from '@/components/tab-bar';
+import TopupChat from '@/components/topup-chat';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 
 interface TopupRow {
   id: string;
+  user_id: string;
   amount_bdt: number;
   coins: number;
   method: string;
@@ -80,8 +82,7 @@ function AdminContent() {
         .from('topup_requests')
         .select('*, profiles(nickname)')
         .order('created_at', { ascending: false })
-        .limit(50),
-      supabase
+        .limit(50),      supabase
         .from('payout_requests')
         .select('*, profiles(nickname)')
         .order('created_at', { ascending: false })
@@ -221,6 +222,7 @@ function AdminContent() {
                       </button>
                     </div>
                   </div>
+                  <TopupChat topupId={t.id} ownerId={t.user_id} isAdmin />
                 </div>
               ))}
             </div>

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 
 import { RequireAuth, TabBar } from '@/components/tab-bar';
+import TopupChat from '@/components/topup-chat';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 
@@ -29,6 +30,7 @@ interface Transaction {
 
 interface TopupRequest {
   id: string;
+  user_id: string;
   amount_bdt: number;
   coins: number;
   method: string;
@@ -126,7 +128,7 @@ function WalletContent() {
         .limit(30),
       supabase
         .from('topup_requests')
-        .select('id, amount_bdt, coins, method, transaction_id, status, created_at')
+        .select('id, user_id, amount_bdt, coins, method, transaction_id, status, created_at')
         .order('created_at', { ascending: false })
         .limit(10),
       supabase
@@ -371,18 +373,23 @@ function WalletContent() {
                 {topups.map((t) => {
                   const badge = statusBadge[t.status];
                   return (
-                    <div key={t.id} className="flex items-center justify-between rounded-xl border border-gray-100 px-3 py-2">
-                      <div>
-                        <p className="text-sm font-medium">
-                          {t.coins} কয়েন — ৳ {t.amount_bdt}
-                        </p>
-                        <p className="text-[11px] text-gray-400">
-                          TrxID: {t.transaction_id} · {timeAgoBn(t.created_at)}
-                        </p>
+                    <div key={t.id} className="rounded-xl border border-gray-100 px-3 py-2">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-sm font-medium">
+                            {t.coins} কয়েন — ৳ {t.amount_bdt}
+                          </p>
+                          <p className="text-[11px] text-gray-400">
+                            TrxID: {t.transaction_id} · {timeAgoBn(t.created_at)}
+                          </p>
+                        </div>
+                        <span className={`text-[11px] font-bold px-2 py-1 rounded-full ${badge.cls}`}>
+                          {badge.label}
+                        </span>
                       </div>
-                      <span className={`text-[11px] font-bold px-2 py-1 rounded-full ${badge.cls}`}>
-                        {badge.label}
-                      </span>
+                      {t.status === 'pending' && (
+                        <TopupChat topupId={t.id} ownerId={t.user_id} />
+                      )}
                     </div>
                   );
                 })}
