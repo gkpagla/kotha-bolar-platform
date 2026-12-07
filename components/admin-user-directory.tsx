@@ -29,7 +29,6 @@ const pageSize = 25;
 function ManualCredit({ user, onCredit }: { user: UserRow; onCredit: () => void }) {
   const [saving, setSaving] = useState(false);
   const [reference, setReference] = useState<string>();
-  const [direction, setDirection] = useState('credit');
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function credit(event: FormEvent<HTMLFormElement>) {
@@ -42,51 +41,42 @@ function ManualCredit({ user, onCredit }: { user: UserRow; onCredit: () => void 
       setResult({ ok: false, text: 'টাকার পরিমাণ সঠিকভাবে লিখুন।' });
       return;
     }
-    const adjustment = direction === 'debit' ? -amount : amount;
     const requestId = reference ?? crypto.randomUUID();
     setReference(requestId);
     setSaving(true);
     setResult(null);
     const { error } = await supabase.rpc('admin_adjust_cash', {
-      p_id: requestId, p_user: user.id, p_paisa: adjustment, p_reason: String(fields.get('reason')),
+      p_id: requestId, p_user: user.id, p_paisa: amount, p_reason: String(fields.get('reason') ?? '').trim() || null,
     });
     setSaving(false);
     if (error) {
-      if (error.message.includes('Insufficient cash balance')) {
+      if (error.code === '42501') {
         setReference(undefined);
-        setResult({ ok: false, text: 'টাকা কাটার জন্য ওয়ালেটে যথেষ্ট ব্যালেন্স নেই।' });
-      } else if (error.code === '42501') {
-        setReference(undefined);
-        setResult({ ok: false, text: 'ওয়ালেট সমন্বয়ের জন্য অ্যাডমিন অ্যাকাউন্টে আবার লগইন করুন।' });
+        setResult({ ok: false, text: 'টাকা যোগ করার জন্য অ্যাডমিন অ্যাকাউন্টে আবার লগইন করুন।' });
       } else {
-        setResult({ ok: false, text: 'ওয়ালেট সমন্বয় নিশ্চিত হয়নি। একই তথ্য দিয়ে আবার চেষ্টা করুন।' });
+        setResult({ ok: false, text: 'টাকা জমা নিশ্চিত হয়নি। একই তথ্য দিয়ে আবার চেষ্টা করুন।' });
       }
     } else {
       onCredit();
       form.reset();
       setReference(undefined);
-      setResult({ ok: true, text: taka(amount) + (adjustment>0 ? ' যোগ হয়েছে।' : ' কাটা হয়েছে।') });
+      setResult({ ok: true, text: taka(amount) + ' যোগ হয়েছে।' });
     }
   }
 
   return (
     <details className="mt-4 rounded-xl border border-slate-200 p-3">
-      <summary className="cursor-pointer text-sm font-bold text-indigo-800">ওয়ালেট সমন্বয় করুন</summary>
+      <summary className="cursor-pointer text-sm font-bold text-indigo-800">সরাসরি টাকা যোগ করুন</summary>
       <form onSubmit={credit} className="mt-3 grid gap-3">
-        <label className="grid gap-1 text-sm">লেনদেনের ধরন
-          <select name="direction" className="rounded border p-2" value={direction} disabled={Boolean(reference)} onChange={(event) => setDirection(event.target.value)}>
-            <option value="credit">টাকা যোগ</option><option value="debit">টাকা কাটা</option>
-          </select>
-        </label>
         <label className="grid gap-1 text-sm">পরিমাণ (টাকা)
           <input name="amount" inputMode="decimal" required readOnly={Boolean(reference)}
             className="min-w-0 rounded-lg border px-3 py-2" />
         </label>
-        <label className="grid gap-1 text-sm">যোগ করার কারণ
-          <input name="reason" maxLength={200} required readOnly={Boolean(reference)} className="min-w-0 rounded-lg border px-3 py-2" />
+        <label className="grid gap-1 text-sm">নোট (ঐচ্ছিক)
+          <input name="reason" maxLength={200} readOnly={Boolean(reference)} className="min-w-0 rounded-lg border px-3 py-2" />
         </label>
         <button disabled={saving} className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
-          {saving ? 'যোগ হচ্ছে…' : 'ওয়ালেট সমন্বয় নিশ্চিত করুন'}
+          {saving ? 'যোগ হচ্ছে…' : 'টাকা যোগ করুন'}
         </button>
         {result && <p role={result.ok ? 'status' : 'alert'} className={result.ok ? 'text-sm text-teal-800' : 'text-sm text-rose-800'}>{result.text}</p>}
       </form>
