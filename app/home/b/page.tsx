@@ -12,6 +12,7 @@ import {
 import { RequireAuth } from '@/components/tab-bar';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
+import CallPanel from '@/components/call-panel';
 
 function ListenerDashboard() {
   const { profile, signOut } = useAuth();
@@ -263,9 +264,7 @@ function ListenerDashboard() {
               </p>
             </div>
           </div>
-          <p className="text-center text-xs text-gray-400 py-5">
-            কল রিকোয়েস্ট সিস্টেম সংযুক্ত করা বাকি।
-          </p>
+          {profile?.id && <CallPanel role="listener" userId={profile.id} />}
         </section>
 
         {/* Menu */}
