@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Loader2, Eye, EyeOff, Check, Phone, Headphones } from 'lucide-react';
-import { supabase, isSupabaseConfigured, phoneToE164, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured, phoneToAuthEmail, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
 
 type Role = 'a' | 'b';
 
@@ -67,7 +67,7 @@ export default function RegisterPage() {
     try {
     const password = await pinToPassword(phone, pin);
     const { data, error: authError } = await supabase.auth.signUp({
-      phone: phoneToE164(phone),
+      email: phoneToAuthEmail(phone),
       password,
       options: {
         data: {
@@ -79,9 +79,7 @@ export default function RegisterPage() {
     });
 
     if (authError) {
-      if (authError.code === 'phone_provider_disabled' || authError.message.toLowerCase().includes('phone signups are disabled')) {
-        setError('Supabase-এ Phone provider বন্ধ আছে। Supabase Dashboard → Authentication → Sign In / Providers → Phone চালু করুন।');
-      } else if (authError.message.toLowerCase().includes('already')) {
+      if (authError.message.toLowerCase().includes('already')) {
         setError('এই ফোন নম্বরে একটি একাউন্ট আছে, লগইন করুন');
       } else {
         setError(authError.message || 'রেজিস্ট্রেশন ব্যর্থ হয়েছে।');
@@ -91,7 +89,7 @@ export default function RegisterPage() {
     }
 
     if (!data.session) {
-      setError('অ্যাকাউন্ট তৈরি হয়নি: Supabase Phone Confirmation বন্ধ থাকতে হবে। Phone provider চালু করে Phone Confirmation বন্ধ করুন।');
+      setError('অ্যাকাউন্ট তৈরি হয়েছে, কিন্তু Supabase Email Confirmation চালু থাকায় লগইন সেশন তৈরি হয়নি। Email confirmation বন্ধ করে আবার চেষ্টা করুন।');
       setSubmitting(false);
       return;
     }
