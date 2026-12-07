@@ -238,7 +238,12 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
         };
         pc.onconnectionstatechange = () => {
           if (pc.connectionState === 'connected') setStatus('কল সংযুক্ত হয়েছে');
-          if (pc.connectionState === 'failed') setStatus('নেটওয়ার্ক সংযোগ ব্যর্থ। TURN সার্ভার প্রয়োজন হতে পারে।');
+          if (pc.connectionState === 'failed') {
+            void (async () => {
+              await finish(true);
+              setStatus('নেটওয়ার্ক সংযোগ ব্যর্থ। কলটি বন্ধ করা হয়েছে; আবার চেষ্টা করুন।');
+            })();
+          }
           if (pc.connectionState === 'disconnected') setStatus('সংযোগ বিচ্ছিন্ন হচ্ছে...');
         };
 
