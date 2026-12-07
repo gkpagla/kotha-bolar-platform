@@ -124,6 +124,21 @@ begin
 end;
 $$;
 
+
+create or replace function public.cancel_call_request(p_request_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  update call_requests set status = 'cancelled'
+   where id = p_request_id and caller_id = auth.uid() and status = 'pending';
+  if not found then raise exception 'Pending request not found'; end if;
+end;
+$;
+
 create or replace function public.finish_call(p_call_id uuid)
 returns void
 language plpgsql
@@ -153,9 +168,11 @@ $$;
 revoke all on function public.request_call(uuid, text) from public;
 revoke all on function public.respond_call(uuid, boolean) from public;
 revoke all on function public.finish_call(uuid) from public;
+revoke all on function public.cancel_call_request(uuid) from public;
 grant execute on function public.request_call(uuid, text) to authenticated;
 grant execute on function public.respond_call(uuid, boolean) to authenticated;
 grant execute on function public.finish_call(uuid) to authenticated;
+grant execute on function public.cancel_call_request(uuid) to authenticated;
 
 do $$
 begin
