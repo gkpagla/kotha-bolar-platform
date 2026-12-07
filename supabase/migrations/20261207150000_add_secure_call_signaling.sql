@@ -132,14 +132,14 @@ returns void
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   update call_requests set status = 'cancelled'
    where id = p_request_id and caller_id = auth.uid() and status = 'pending';
   if not found then raise exception 'Pending request not found'; end if;
 end;
-$;
+$$;
 
 create or replace function public.finish_call(p_call_id uuid)
 returns void
