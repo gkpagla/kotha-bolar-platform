@@ -1,9 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Phone, PhoneOff, Video, Mic, MicOff, VideoOff } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Phone, PhoneOff, Video, Mic, MicOff, VideoOff, Volume2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { taka } from '@/lib/money';
+import { useAuth } from '@/lib/auth-context';
+import { captureCallMedia, loadCallIceServers } from '@/lib/call-media';
 
 type CallRole = 'caller' | 'listener';
 type IncomingRequest = {
@@ -15,9 +18,13 @@ type IncomingRequest = {
 type CallPanelProps = {
   role: CallRole;
   userId: string;
+  onSettled?: () => void;
 };
 
-export default function CallPanel({ role, userId }: CallPanelProps) {
+export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
+  const { session } = useAuth();
+  const sessionToken = useRef(session?.access_token);
+  useEffect(() => { sessionToken.current = session?.access_token; }, [session?.access_token]);
   const [incoming, setIncoming] = useState<IncomingRequest | null>(null);
   const [requestId, setRequestId] = useState<string | null>(null);
   const [peerId, setPeerId] = useState<string | null>(null);
@@ -29,6 +36,10 @@ export default function CallPanel({ role, userId }: CallPanelProps) {
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [active, setActive] = useState(false);
+  const [soundBlocked, setSoundBlocked] = useState(false);
+  const [remoteVideoReady, setRemoteVideoReady] = useState(false);
+  const finishing = useRef(false);
+  const preparing = useRef(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -36,10 +47,7 @@ export default function CallPanel({ role, userId }: CallPanelProps) {
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const remoteDescriptionReady = useRef(false);
-  const pendingCandidates = useRef<RTCIceCandidateInit[]>([]);
-  const handledSignals = useRef<Set<string>>(new Set());
-  const offerStarted = useRef(false);
+  const activeRef = useRef(true);
 
   const stopMedia = useCallback(() => {
     pcRef.current?.close();
@@ -51,34 +59,67 @@ export default function CallPanel({ role, userId }: CallPanelProps) {
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
-    remoteDescriptionReady.current = false;
-    pendingCandidates.current = [];
-    handledSignals.current.clear();
-    offerStarted.current = false;
+
   }, []);
 
-  const finish = useCallback(async (notify = true) => {
-    if (callId && notify) {
-      await supabase.from('call_signals').insert({
-        call_id: callId, sender_id: userId,
-        recipient_id: peerId,
-        signal_type: 'hangup', payload: {},
-      }).then(() => undefined);
-      await supabase.rpc('cash_end_call', { p_id: callId });
-    } else if (callId) {
-      await supabase.rpc('cash_end_call', { p_id: callId });
-    } else if (requestId && role === 'caller') {
-      await supabase.rpc('cash_end_call', { p_id: requestId, p_connected: false });
-    }
+  const finish = useCallback(async (notify = true, message = '') => {
+    if (finishing.current) return;
+    finishing.current = true;
     stopMedia();
+    setActive(false);
     setCallId(null);
     setPeerId(null);
     setRequestId(null);
     setIncoming(null);
-    setActive(false);
-    setBusy(false);
-    setStatus('');
-  }, [callId, requestId, role, peerId, userId, stopMedia]);
+    setMuted(false);
+    setCameraOff(false);
+    setSoundBlocked(false);
+    setRemoteVideoReady(false);
+    setStatus(message || 'কল শেষ হচ্ছে…');
+    try {
+      if (callId && notify && peerId) {
+        await supabase.from('call_signals').insert({
+          call_id: callId, sender_id: userId, recipient_id: peerId, signal_type: 'hangup', payload: {},
+        }).abortSignal(AbortSignal.timeout(2000));
+      }
+      const id = callId ?? (role === 'caller' ? requestId : null);
+      if (id) {
+        const args = { p_id: id, p_connected: Boolean(callId) };
+        let { error } = await supabase.rpc('cash_end_call', args).abortSignal(AbortSignal.timeout(4500));
+        if (error) ({ error } = await supabase.rpc('cash_end_call', args).abortSignal(AbortSignal.timeout(4500)));
+        if (error) throw error;
+      }
+      setStatus(message || 'কল শেষ হয়েছে।');
+    } catch {
+      setStatus('কল বন্ধ হয়েছে। সংযোগ ফিরলে ব্যালেন্স রিফ্রেশ করুন।');
+    } finally {
+      setBusy(false);
+      finishing.current = false;
+      onSettled?.();
+    }
+  }, [callId, requestId, role, peerId, userId, stopMedia, onSettled]);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; stopMedia(); };
+  }, [stopMedia]);
+
+  useEffect(() => {
+    if (!active) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previous; };
+  }, [active]);
+
+  const playRemoteSound = useCallback(async () => {
+    if (!remoteAudioRef.current) return;
+    try {
+      await remoteAudioRef.current.play();
+      setSoundBlocked(false);
+    } catch {
+      setSoundBlocked(true);
+    }
+  }, []);
 
   useEffect(() => {
     if (role !== 'caller') return;
@@ -121,10 +162,7 @@ export default function CallPanel({ role, userId }: CallPanelProps) {
         setActive(true);
         setStatus('কল সংযোগ হচ্ছে…');
       } else if (data.state === 'closed' || Date.parse(data.expires_at) <= Date.now()) {
-        if (data.state !== 'closed') void supabase.rpc('cash_end_call', { p_id: requestId, p_connected: false });
-        setRequestId(null);
-        setBusy(false);
-        setStatus('কেউ কল গ্রহণ করেননি। আবার চেষ্টা করুন।');
+        void finish(false, 'কেউ কল গ্রহণ করেননি। আবার চেষ্টা করুন।');
       }
     };
     const refresh = () => void check();
@@ -134,219 +172,293 @@ export default function CallPanel({ role, userId }: CallPanelProps) {
     refresh();
     const timer = setInterval(refresh, 1500);
     return () => { alive = false; clearInterval(timer); void supabase.removeChannel(channel); };
-  }, [role, requestId, callId]);
+  }, [role, requestId, callId, finish]);
 
   const startCall = async (kind: 'audio' | 'video') => {
-    if (busy || !rates[kind]) return;
+    if (busy || preparing.current || !rates[kind]) return;
+    preparing.current = true;
     setBusy(true);
     setMediaType(kind);
-    setStatus('কল রিকোয়েস্ট পাঠানো হচ্ছে…');
-    const { data, error } = await supabase.rpc('cash_start_call', { p_media: kind, p_expected_paisa: rates[kind] });
-    if (error || typeof data !== 'string') {
-      if (error?.message.includes('rate changed')) {
-        const { data: fresh } = await supabase.from('cash_rates').select('media,customer_paisa');
-        if (fresh) setRates(Object.fromEntries(fresh.map(row => [row.media, row.customer_paisa])));
-        setStatus('কলের দর বদলেছে। নতুন দর দেখে আবার চাপুন।');
-        setBusy(false);
+    setStatus('ক্যামেরা ও মাইক প্রস্তুত হচ্ছে…');
+    try {
+      const stream = await captureCallMedia(kind === 'video');
+      if (!activeRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      setStatus(error?.message.includes('Insufficient') ? 'ব্যালেন্স যথেষ্ট নয়।' : 'কল পাঠানো যায়নি। শ্রোতা উপলব্ধ হলে আবার চেষ্টা করুন।');
+      localStreamRef.current = stream;
+      setStatus('কল রিকোয়েস্ট পাঠানো হচ্ছে…');
+      const { data, error } = await supabase.rpc('cash_start_call', { p_media: kind, p_expected_paisa: rates[kind] });
+      if (error || typeof data !== 'string') {
+        if (error?.message.includes('rate changed')) {
+          const { data: fresh } = await supabase.from('cash_rates').select('media,customer_paisa');
+          if (fresh) setRates(Object.fromEntries(fresh.map(row => [row.media, row.customer_paisa])));
+          throw new Error('কলের দর বদলেছে। নতুন দর দেখে আবার চাপুন।');
+        }
+        throw new Error(error?.message.includes('Insufficient') ? 'ব্যালেন্স যথেষ্ট নয়।' : 'কল পাঠানো যায়নি। আবার চেষ্টা করুন।');
+      }
+      if (!activeRef.current) {
+        await supabase.rpc('cash_end_call', { p_id: data, p_connected: false });
+        return;
+      }
+      setRequestId(data);
+      setStatus('অনলাইন শ্রোতাদের কাছে রিকোয়েস্ট পাঠানো হয়েছে…');
+    } catch (error) {
+      stopMedia();
       setBusy(false);
-      return;
+      setStatus(error instanceof Error ? error.message : 'কল শুরু হয়নি।');
+    } finally {
+      preparing.current = false;
     }
-    setRequestId(data);
-    setStatus('অনলাইন শ্রোতাদের কাছে রিকোয়েস্ট পাঠানো হয়েছে…');
   };
 
   const respond = async (accept: boolean) => {
-    if (!incoming || busy) return;
+    if (!incoming || busy || preparing.current) return;
+    const offer = incoming;
+    preparing.current = true;
     setBusy(true);
-    const { data, error } = await supabase.rpc('cash_answer_call', { p_dispatch: incoming.dispatch_id, p_accept: accept });
-    setIncoming(null);
-    if (accept && !error && typeof data === 'string') {
-      setPeerId(incoming.caller_id);
-      setMediaType(incoming.media);
-      setCallId(data);
-      setActive(true);
-      setStatus('কল সংযোগ হচ্ছে…');
-    } else {
+    try {
+      if (accept) {
+        setStatus('ক্যামেরা ও মাইক প্রস্তুত হচ্ছে…');
+        const stream = await captureCallMedia(offer.media === 'video');
+        if (!activeRef.current) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        localStreamRef.current = stream;
+      }
+      const { data, error } = await supabase.rpc('cash_answer_call', { p_dispatch: offer.dispatch_id, p_accept: accept });
+      setIncoming(null);
+      if (accept && !error && typeof data === 'string') {
+        if (!activeRef.current) {
+          await supabase.rpc('cash_end_call', { p_id: data });
+          return;
+        }
+        setPeerId(offer.caller_id);
+        setMediaType(offer.media);
+        setCallId(data);
+        setActive(true);
+        setStatus('কল সংযোগ হচ্ছে…');
+      } else {
+        stopMedia();
+        setBusy(false);
+        setStatus(accept ? 'রিকোয়েস্টটি আর উপলব্ধ নেই।' : 'রিকোয়েস্ট বন্ধ করা হয়েছে।');
+      }
+    } catch (error) {
+      stopMedia();
       setBusy(false);
-      setStatus(accept ? 'রিকোয়েস্টটি আর উপলব্ধ নেই।' : 'রিকোয়েস্ট বন্ধ করা হয়েছে।');
+      setStatus(error instanceof Error ? error.message : 'কল গ্রহণ করা যায়নি।');
+    } finally {
+      preparing.current = false;
     }
   };
 
-  // Set up WebRTC and exchange SDP/ICE through participant-protected rows.
   useEffect(() => {
-    if (!callId || !active) return;
-    let disposed = false;
+    if (!callId || !active || !peerId) return;
+    const controller = new AbortController();
+    let signalTimer: ReturnType<typeof setInterval> | undefined;
     let meterTimer: ReturnType<typeof setInterval> | undefined;
-    const peerUserId = peerId;
-    if (!peerUserId) return;
+    let channel: ReturnType<typeof supabase.channel> | undefined;
+    const stopped = () => controller.signal.aborted || finishing.current;
 
-    const setup = async () => {
+    async function connect(call: string, peer: string) {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true, video: mediaType === 'video',
-        });
-        if (disposed) { stream.getTracks().forEach(t => t.stop()); return; }
-        localStreamRef.current = stream;
-        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+        const stream = localStreamRef.current;
+        if (!stream) throw new Error('ক্যামেরা ও মাইক প্রস্তুত হয়নি।');
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = stream;
+          void localVideoRef.current.play().catch(() => undefined);
+        }
 
-        let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
-        let turnAvailable = false;
-        const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData.session?.access_token;
-        if (accessToken) {
+        const servers = await loadCallIceServers(sessionToken.current, controller.signal);
+        if (stopped()) return;
+        let pc: RTCPeerConnection;
+        try {
+          pc = new RTCPeerConnection({ iceServers: servers });
+        } catch {
+          pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] });
+        }
+        pcRef.current = pc;
+        const remote = new MediaStream();
+        remoteStreamRef.current = remote;
+        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
+        if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+        const send = async (type: string, payload: object) => {
+          const { error } = await supabase.from('call_signals').insert({
+            call_id: call, sender_id: userId, recipient_id: peer, signal_type: type, payload,
+          }).abortSignal(AbortSignal.timeout(4000));
+          if (error) throw error;
+        };
+
+        let stoppedByServer = false;
+        let deadline: number | null = null;
+        let checking = false;
+        let heartbeat = 0;
+        const setupDeadline = Date.now() + 35_000;
+        let lostAt: number | null = null;
+        const meter = async () => {
+          if (stopped() || checking || stoppedByServer) return;
+          const now = Date.now();
+          if ((deadline === null && now >= setupDeadline) || (deadline !== null && now >= deadline) ||
+              (lostAt !== null && now - lostAt >= 8000)) {
+            stoppedByServer = true;
+            await finish(true, deadline === null ? 'কল সংযুক্ত হয়নি। আবার চেষ্টা করুন।' : 'কল শেষ হয়েছে। ওয়ালেট দেখুন।');
+            return;
+          }
+          const audioLive = remote.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted);
+          const videoLive = mediaType !== 'video' || remote.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted);
+          if (now - heartbeat < 2500 || pc.connectionState !== 'connected' || !audioLive || !videoLive) return;
+          checking = true;
+          heartbeat = now;
           try {
-            const turnResponse = await fetch('/api/turn-credentials', {
-              headers: { Authorization: `Bearer ${accessToken}` },
-              cache: 'no-store',
-            });
-            if (turnResponse.ok) {
-              const turnData = await turnResponse.json();
-              if (Array.isArray(turnData.iceServers) && turnData.iceServers.length > 0) {
-                iceServers = turnData.iceServers as RTCIceServer[];
-                turnAvailable = true;
+            const { data, error } = await supabase.rpc('cash_confirm_call', { p_call: call }).abortSignal(AbortSignal.timeout(4000));
+            if (stopped()) return;
+            if (error) {
+              setStatus('কলের সংযোগ যাচাই হচ্ছে…');
+            } else if (typeof data === 'string' && Number.isFinite(Date.parse(data))) {
+              deadline = Date.parse(data);
+              setStatus('কল সংযুক্ত হয়েছে');
+            }
+          } finally {
+            checking = false;
+          }
+        };
+
+        pc.ontrack = ({ track }) => {
+          if (!remote.getTrackById(track.id)) remote.addTrack(track);
+          const arrived = () => {
+            if (stopped()) return;
+            if (track.kind === 'video') {
+              setRemoteVideoReady(true);
+              void remoteVideoRef.current?.play().catch(() => undefined);
+            } else void playRemoteSound();
+            void meter();
+          };
+          track.onunmute = arrived;
+          if (!track.muted) arrived();
+        };
+        pc.onicecandidate = ({ candidate }) => {
+          if (!candidate || stopped()) return;
+          const write = () => send('ice', candidate.toJSON());
+          void write().catch(async () => {
+            if (!stopped()) await write().catch(() => undefined);
+          });
+        };
+        pc.onconnectionstatechange = () => {
+          if (stopped()) return;
+          if (pc.connectionState === 'connected') {
+            lostAt = null;
+            setStatus('অডিও ও ভিডিও সংযোগ যাচাই হচ্ছে…');
+            void meter();
+          } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+            lostAt ??= Date.now();
+            setStatus('সংযোগ পুনরুদ্ধারের চেষ্টা হচ্ছে…');
+          }
+        };
+        meterTimer = setInterval(() => void meter(), 800);
+
+        type Signal = { id: string; signal_type: string; payload: unknown };
+        const seen = new Set<string>();
+        const candidates: RTCIceCandidateInit[] = [];
+        let chain = Promise.resolve();
+        let pulling = false;
+        let answer: RTCSessionDescriptionInit | undefined;
+        let offerSent = false;
+        const flushIce = async () => {
+          for (const candidate of candidates.splice(0)) {
+            await pc.addIceCandidate(candidate).catch(() => undefined);
+          }
+        };
+        const applySignal = async (row: Signal) => {
+          if (stopped() || seen.has(row.id)) return;
+          if (row.signal_type === 'hangup') {
+            seen.add(row.id);
+            await finish(false, 'অপর পক্ষ কল শেষ করেছেন।');
+            return;
+          }
+          if (row.signal_type === 'offer' && role === 'listener') {
+            if (!answer) {
+              if (!pc.remoteDescription) await pc.setRemoteDescription(row.payload as RTCSessionDescriptionInit);
+              await flushIce();
+              const description = await pc.createAnswer();
+              await pc.setLocalDescription(description);
+              answer = description;
+            }
+            await send('answer', answer);
+          } else if (row.signal_type === 'answer' && role === 'caller') {
+            if (!pc.remoteDescription) await pc.setRemoteDescription(row.payload as RTCSessionDescriptionInit);
+            await flushIce();
+          } else if (row.signal_type === 'ice') {
+            const candidate = row.payload as RTCIceCandidateInit;
+            if (pc.remoteDescription) await pc.addIceCandidate(candidate).catch(() => undefined);
+            else candidates.push(candidate);
+          }
+          seen.add(row.id);
+        };
+        const enqueue = (row: Signal) => {
+          chain = chain.then(() => applySignal(row)).catch(() => {
+            if (!stopped()) setStatus('কলের সিগন্যাল আবার মিলিয়ে দেখা হচ্ছে…');
+          });
+        };
+        const pull = async () => {
+          if (stopped() || pulling) return;
+          pulling = true;
+          try {
+            const [signals, dispatch] = await Promise.all([
+              supabase.from('call_signals').select('id,signal_type,payload').eq('call_id', call)
+                .eq('recipient_id', userId).order('created_at').order('id').limit(300).abortSignal(AbortSignal.timeout(3500)),
+              supabase.from('cash_dispatches').select('state').eq('call_id', call).abortSignal(AbortSignal.timeout(3500)).maybeSingle(),
+            ]);
+            if (stopped()) return;
+            if (dispatch.data?.state === 'closed') {
+              await finish(false, 'কল শেষ হয়েছে।');
+              return;
+            }
+            for (const row of signals.data ?? []) enqueue(row);
+            if (role === 'caller' && !offerSent) {
+              if (!pc.localDescription) await pc.setLocalDescription(await pc.createOffer());
+              if (!stopped() && pc.localDescription) {
+                await send('offer', pc.localDescription.toJSON());
+                offerSent = true;
               }
             }
           } catch {
-            // STUN fallback remains available when TURN cannot be reached.
-          }
-        }
-        if (!turnAvailable) {
-          setStatus('TURN সার্ভার সেটআপ হয়নি; কিছু মোবাইল নেটওয়ার্কে কল নাও লাগতে পারে।');
-        }
-        const pc = new RTCPeerConnection({ iceServers });
-        pcRef.current = pc;
-        remoteStreamRef.current = new MediaStream();
-        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStreamRef.current;
-        if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteStreamRef.current;
-        stream.getTracks().forEach(track => pc.addTrack(track, stream));
-        pc.ontrack = event => {
-          event.streams[0]?.getTracks().forEach(track => {
-            if (!remoteStreamRef.current?.getTracks().some(t => t.id === track.id)) {
-              remoteStreamRef.current?.addTrack(track);
-            }
-          });
-        };
-        pc.onicecandidate = event => {
-          if (event.candidate) {
-            void supabase.from('call_signals').insert({
-              call_id: callId, sender_id: userId, recipient_id: peerUserId,
-              signal_type: 'ice', payload: event.candidate.toJSON(),
-            });
-          }
-        };
-        let budgetEndsAt: number | null = null;
-        const connectDeadline = Date.now() + 45_000;
-        let checkingBudget = false;
-        let lastHeartbeat = 0;
-        let ending = false;
-        let disconnectedAt: number | null = null;
-        const checkCallBudget = async () => {
-          if (disposed || ending || checkingBudget) return;
-          if ((budgetEndsAt === null && Date.now() >= connectDeadline) ||
-              (budgetEndsAt !== null && Date.now() >= budgetEndsAt) ||
-              (disconnectedAt !== null && Date.now() - disconnectedAt >= 8000)) {
-            ending = true;
-            stopMedia();
-            await finish(true);
-            return;
-          }
-          if (Date.now() - lastHeartbeat < 2500 || pc.connectionState !== 'connected' ||
-              !remoteStreamRef.current?.getAudioTracks().length) return;
-          checkingBudget = true;
-          lastHeartbeat = Date.now();
-          const { data } = await supabase.rpc('cash_confirm_call', { p_call: callId });
-          if (!disposed && typeof data === 'string') {
-            const time = Date.parse(data);
-            if (Number.isFinite(time)) budgetEndsAt = time;
-          }
-          checkingBudget = false;
-        };
-        meterTimer = setInterval(() => void checkCallBudget(), 1000);
-        pc.onconnectionstatechange = () => {
-          if (pc.connectionState === 'connected') {
-            disconnectedAt = null;
-            setStatus('কল সংযুক্ত হয়েছে');
-            void checkCallBudget();
-          }
-          if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-            disconnectedAt ??= Date.now();
-            setStatus('সংযোগ বিচ্ছিন্ন হচ্ছে...');
+            if (!stopped()) setStatus('সংযোগ ধীর। কলের অনুরোধ আবার পাঠানো হচ্ছে…');
+          } finally {
+            pulling = false;
           }
         };
 
-        const processSignal = async (row: any) => {
-          if (disposed || handledSignals.current.has(row.id)) return;
-          handledSignals.current.add(row.id);
-          const payload = row.payload || {};
-          if (row.signal_type === 'hangup') {
-            await finish(false);
-            setStatus('অপর পক্ষ কল শেষ করেছেন।');
-          } else if (row.signal_type === 'offer' && role === 'listener') {
-            await pc.setRemoteDescription(new RTCSessionDescription(payload));
-            remoteDescriptionReady.current = true;
-            for (const candidate of pendingCandidates.current) await pc.addIceCandidate(new RTCIceCandidate(candidate));
-            pendingCandidates.current = [];
-            const answer = await pc.createAnswer();
-            await pc.setLocalDescription(answer);
-            await supabase.from('call_signals').insert({
-              call_id: callId, sender_id: userId, recipient_id: peerUserId,
-              signal_type: 'answer', payload: answer,
-            });
-          } else if (row.signal_type === 'answer' && role === 'caller' && !pc.currentRemoteDescription) {
-            await pc.setRemoteDescription(new RTCSessionDescription(payload));
-            remoteDescriptionReady.current = true;
-            for (const candidate of pendingCandidates.current) await pc.addIceCandidate(new RTCIceCandidate(candidate));
-            pendingCandidates.current = [];
-          } else if (row.signal_type === 'ice') {
-            if (remoteDescriptionReady.current) await pc.addIceCandidate(new RTCIceCandidate(payload));
-            else pendingCandidates.current.push(payload);
-          }
-        };
-
-        const channel = supabase.channel('call-signals-' + callId)
+        channel = supabase.channel('call-signals-' + call)
           .on('postgres_changes', {
-            event: 'INSERT', schema: 'public', table: 'call_signals',
-            filter: 'call_id=eq.' + callId,
-          }, payload => { void processSignal(payload.new); })
-          .subscribe();
-
-        const { data: oldSignals } = await supabase.from('call_signals')
-          .select('id, signal_type, payload')
-          .eq('call_id', callId).eq('recipient_id', userId)
-          .order('created_at', { ascending: true });
-        for (const row of oldSignals || []) await processSignal(row);
-
-        if (role === 'caller' && !offerStarted.current && !pc.currentRemoteDescription) {
-          offerStarted.current = true;
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          await supabase.from('call_signals').insert({
-            call_id: callId, sender_id: userId, recipient_id: peerUserId,
-            signal_type: 'offer', payload: offer,
-          });
-          setStatus('অপর পক্ষের সঙ্গে সংযোগ হচ্ছে...');
-        }
-
-        return () => { void supabase.removeChannel(channel); };
+            event: 'INSERT', schema: 'public', table: 'call_signals', filter: 'call_id=eq.' + call,
+          }, (payload) => {
+            if (payload.new.recipient_id === userId) enqueue(payload.new as Signal);
+          })
+          .on('postgres_changes', {
+            event: 'UPDATE', schema: 'public', table: 'cash_dispatches', filter: 'call_id=eq.' + call,
+          }, (payload) => {
+            if (payload.new.state === 'closed' && !stopped()) void finish(false, 'কল শেষ হয়েছে।');
+          })
+          .subscribe((state) => { if (state === 'SUBSCRIBED') void pull(); });
+        signalTimer = setInterval(() => void pull(), 1800);
+        void pull();
       } catch (error) {
-        console.error('WebRTC setup failed:', error);
-        setStatus(error instanceof Error ? error.message : 'মাইক্রোফোন/ক্যামেরা চালু করা যায়নি।');
-        void finish(true);
+        if (!stopped()) void finish(true, error instanceof Error ? error.message : 'কল সংযুক্ত হয়নি।');
       }
-    };
+    }
 
-    let cleanupChannel: (() => void) | undefined;
-    void setup().then(cleanup => { cleanupChannel = cleanup; });
+    void connect(callId, peerId);
     return () => {
-      disposed = true;
+      controller.abort();
+      if (signalTimer !== undefined) clearInterval(signalTimer);
       if (meterTimer !== undefined) clearInterval(meterTimer);
-      cleanupChannel?.();
+      if (channel) void supabase.removeChannel(channel);
       stopMedia();
     };
-  }, [callId, active, role, peerId, mediaType, userId, finish, stopMedia]);
+  }, [callId, active, role, peerId, mediaType, userId, finish, stopMedia, playRemoteSound]);
 
   const toggleMute = () => {
     const next = !muted;
@@ -375,47 +487,58 @@ export default function CallPanel({ role, userId }: CallPanelProps) {
     );
   }
 
+  if (active && typeof document !== 'undefined') {
+    return createPortal(
+      <section aria-label={mediaType === 'video' ? 'ভিডিও কল' : 'ভয়েস কল'}
+        className="fixed inset-0 z-[80] flex h-[100dvh] flex-col overflow-hidden bg-slate-950 text-white">
+        <header className="z-10 px-5 pb-3 pt-[max(1.25rem,env(safe-area-inset-top))]">
+          <h1 className="text-lg font-bold">{mediaType === 'video' ? 'ভিডিও কল' : 'ভয়েস কল'}</h1>
+          <p role="status" className="mt-1 text-sm text-slate-300">{status}</p>
+        </header>
+        <div className="relative min-h-0 flex-1">
+          <audio ref={remoteAudioRef} autoPlay />
+          {mediaType === 'video' && <>
+            <video ref={remoteVideoRef} autoPlay muted playsInline aria-label="অপর পক্ষের ভিডিও"
+              className={`absolute inset-0 h-full w-full object-contain ${remoteVideoReady ? 'visible' : 'invisible'}`} />
+            <video ref={localVideoRef} autoPlay muted playsInline aria-label="নিজের ভিডিও"
+              className="absolute right-4 top-2 z-10 aspect-[3/4] w-24 rounded-xl bg-slate-900 object-cover shadow-lg sm:w-36" />
+          </>}
+          {(mediaType === 'audio' || !remoteVideoReady) && (
+            <div className="grid h-full place-items-center">
+              {mediaType === 'audio' ? <Phone size={40} /> : <p className="text-sm text-slate-300">অপর পক্ষের ভিডিওর অপেক্ষায়…</p>}
+            </div>
+          )}
+        </div>
+        <footer className="z-10 flex flex-wrap items-center justify-center gap-3 bg-slate-900 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {soundBlocked && <button type="button" onClick={() => void playRemoteSound()} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-slate-900"><Volume2 size={18} /> শব্দ চালু করুন</button>}
+          <button type="button" onClick={toggleMute} aria-pressed={muted} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-slate-800 px-4 text-sm font-bold">
+            {muted ? <MicOff size={18}/> : <Mic size={18}/>} {muted ? 'মাইক চালু' : 'মিউট'}
+          </button>
+          {mediaType === 'video' && <button type="button" onClick={toggleCamera} aria-pressed={cameraOff} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-slate-800 px-4 text-sm font-bold">
+            {cameraOff ? <VideoOff size={18}/> : <Video size={18}/>} {cameraOff ? 'ক্যামেরা চালু' : 'ক্যামেরা বন্ধ'}
+          </button>}
+          <button type="button" onClick={() => void finish(true)} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-red-700 px-4 text-sm font-bold">
+            <PhoneOff size={18}/> কল শেষ
+          </button>
+        </footer>
+      </section>, document.body,
+    );
+  }
+
   return (
-    <section className="mt-3 rounded-xl border bg-white p-3 space-y-3">
+    <section className="mt-3 space-y-3 rounded-xl border bg-white p-3">
       {incoming && role === 'listener' && !callId && (
         <div>
           <p className="text-sm font-semibold">নতুন {incoming.media === 'video' ? 'ভিডিও' : 'ভয়েস'} কল</p>
-          <div className="flex gap-2 mt-2">
+          <div className="mt-2 flex gap-2">
             <button onClick={() => void respond(true)} disabled={busy}
-              className="flex-1 rounded-lg bg-green-600 text-white py-2 text-sm font-bold">গ্রহণ</button>
+              className="min-h-11 flex-1 rounded-lg bg-green-700 text-sm font-bold text-white">গ্রহণ</button>
             <button onClick={() => void respond(false)} disabled={busy}
-              className="flex-1 rounded-lg bg-gray-200 text-gray-700 py-2 text-sm font-bold">বাতিল</button>
+              className="min-h-11 flex-1 rounded-lg bg-gray-200 text-sm font-bold text-gray-700">বাতিল</button>
           </div>
         </div>
       )}
-      <p className="text-sm font-medium">{status || 'কল প্রস্তুত হচ্ছে...'}</p>
-      {active && (
-        <>
-          {mediaType === 'video' && (
-            <div className="grid grid-cols-2 gap-2">
-              <video ref={remoteVideoRef} autoPlay playsInline className="w-full aspect-video rounded-lg bg-black object-cover"/>
-              <video ref={localVideoRef} autoPlay muted playsInline className="w-full aspect-video rounded-lg bg-gray-900 object-cover"/>
-            </div>
-          )}
-          {mediaType === 'audio' && (
-            <>
-              <audio ref={remoteAudioRef} autoPlay />
-              <video ref={localVideoRef} muted autoPlay playsInline className="hidden"/>
-            </>
-          )}
-          <div className="flex gap-2">
-            <button onClick={toggleMute} className="flex-1 rounded-lg bg-gray-100 py-2 text-sm">
-              {muted ? <MicOff className="inline" size={16}/> : <Mic className="inline" size={16}/>} মাইক
-            </button>
-            {mediaType === 'video' && <button onClick={toggleCamera} className="flex-1 rounded-lg bg-gray-100 py-2 text-sm">
-              {cameraOff ? <VideoOff className="inline" size={16}/> : <Video className="inline" size={16}/>} ক্যামেরা
-            </button>}
-            <button onClick={() => void finish(true)} className="flex-1 rounded-lg bg-red-600 text-white py-2 text-sm font-bold">
-              <PhoneOff className="inline" size={16}/> শেষ
-            </button>
-          </div>
-        </>
-      )}
+      <p role="status" className="text-sm font-medium">{status || 'নতুন কলের অপেক্ষায়'}</p>
       {!active && requestId && (
         <button onClick={() => void finish(false)} className="w-full rounded-lg bg-gray-100 py-2 text-sm">রিকোয়েস্ট বাতিল</button>
       )}

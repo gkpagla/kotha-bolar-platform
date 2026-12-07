@@ -134,13 +134,13 @@ function DashboardContent() {
     setListenerLoading(false);
   }, [profile?.id]);
 
-  const refreshDashboard = async () => {
+  const refreshDashboard = useCallback(async () => {
     await Promise.all([
       loadWallet(),
       loadFreeUsage(),
       loadListeners()
     ]);
-  };
+  }, [loadWallet, loadFreeUsage, loadListeners]);
 
   useEffect(() => {
     if (!profile?.id) return;
@@ -152,7 +152,7 @@ function DashboardContent() {
     }, 15000);
 
     return () => clearInterval(interval);
-  }, [profile?.id, loadWallet, loadFreeUsage, loadListeners]);
+  }, [profile?.id, refreshDashboard, loadListeners]);
 
   const handleLogout = async () => {
     await signOut();
@@ -287,7 +287,7 @@ function DashboardContent() {
             </button>
           </div>
 
-          {profile?.id && <CallPanel role="caller" userId={profile.id} />}
+          {profile?.id && <CallPanel role="caller" userId={profile.id} onSettled={refreshDashboard} />}
 
           {listenerLoading ? (
             <p className="text-center text-sm text-gray-500 py-6">

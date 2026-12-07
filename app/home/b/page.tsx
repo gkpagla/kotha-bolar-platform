@@ -97,6 +97,23 @@ function ListenerDashboard() {
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', ping); };
   }, [profile?.id, isOnline]);
 
+  const refreshCallData = useCallback(() => {
+    void loadWallet();
+    void loadPresence();
+  }, [loadWallet, loadPresence]);
+
+  useEffect(() => {
+    if (!profile?.id) return;
+    const id = profile.id;
+    const channel = supabase.channel('own-call-presence-' + id).on('postgres_changes', {
+      event: 'UPDATE', schema: 'public', table: 'presence', filter: 'user_id=eq.' + id,
+    }, ({ new: row }) => {
+      if (typeof row.is_busy === 'boolean') setIsBusy(row.is_busy);
+      if (typeof row.is_online === 'boolean') setIsOnline(row.is_online);
+    }).subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [profile?.id]);
+
   const toggleOnline = async () => {
     if (!profile?.id || statusLoading || isBusy) return;
 
@@ -268,7 +285,7 @@ function ListenerDashboard() {
               </p>
             </div>
           </div>
-          {profile?.id && <CallPanel role="listener" userId={profile.id} />}
+          {profile?.id && <CallPanel role="listener" userId={profile.id} onSettled={refreshCallData} />}
         </section>
 
         {/* Menu */}
