@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ShieldCheck, Loader2, RefreshCw, LogOut, Check, X, Coins,
@@ -59,6 +59,49 @@ function timeAgoBn(iso: string): string {
   return new Date(iso).toLocaleDateString('bn-BD');
 }
 
+function AdminPasswordForm() {
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function changePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const password = String(values.get('password'));
+    if (password !== values.get('confirmation')) {
+      setMessage('দুইবার একই পাসওয়ার্ড দিন।');
+      return;
+    }
+    setSaving(true);
+    setMessage('');
+    const { error } = await supabase.auth.updateUser({ password });
+    setSaving(false);
+    if (error) setMessage('পাসওয়ার্ড পরিবর্তন হয়নি। নতুন পাসওয়ার্ড দিয়ে চেষ্টা করুন।');
+    else {
+      form.reset();
+      setMessage('পাসওয়ার্ড পরিবর্তন হয়েছে।');
+    }
+  }
+
+  return (
+    <details className="rounded-2xl border border-gray-100 bg-white p-5">
+      <summary className="cursor-pointer font-bold">অ্যাডমিন পাসওয়ার্ড পরিবর্তন</summary>
+      <form onSubmit={changePassword} className="mt-3 grid gap-3">
+        <label className="grid gap-1 text-sm">নতুন পাসওয়ার্ড (অন্তত ১৬ অক্ষর)
+          <input type="password" name="password" autoComplete="new-password" minLength={16} required
+            className="rounded border px-3 py-2" />
+        </label>
+        <label className="grid gap-1 text-sm">নতুন পাসওয়ার্ড আবার লিখুন
+          <input type="password" name="confirmation" autoComplete="new-password" minLength={16} required
+            className="rounded border px-3 py-2" />
+        </label>
+        <button type="submit" disabled={saving} className="rounded bg-orange-600 px-3 py-2 text-white">পাসওয়ার্ড সংরক্ষণ করুন</button>
+        {message && <p role="status" className="text-sm">{message}</p>}
+      </form>
+    </details>
+  );
+}
+
 function AdminContent() {
   const { profile, signOut } = useAuth();
   const router = useRouter();
@@ -113,9 +156,10 @@ function AdminContent() {
       setIsAdmin(data === true);
       setChecking(false);
       if (data === true) void loadAll();
+      else if (profile?.role === 'admin') router.replace('/login');
     };
     void check();
-  }, [loadAll]);
+  }, [loadAll, profile?.role, router]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -197,6 +241,8 @@ function AdminContent() {
 
       <div className="max-w-2xl mx-auto px-5 pt-6 space-y-6">
         {msg && <p className="rounded-xl bg-red-50 text-red-600 text-sm px-4 py-2">{msg}</p>}
+
+        <AdminPasswordForm />
 
         {/* Top-ups */}
         <section className="bg-white rounded-2xl p-5 border border-gray-100">

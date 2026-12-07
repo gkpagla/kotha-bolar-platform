@@ -1,3 +1,115 @@
+-- Payment objects required by deployments where the Bolt migrations are pending.
+CREATE TABLE IF NOT EXISTS public.topup_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  amount_bdt integer NOT NULL CHECK (amount_bdt > 0),
+  coins integer NOT NULL CHECK (coins > 0),
+  method text NOT NULL DEFAULT 'bkash' CHECK (method IN ('bkash','nagad','rocket')),
+  sender_number text NOT NULL,
+  transaction_id text NOT NULL,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.topup_requests ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "topup_requests_select_own" ON public.topup_requests;
+CREATE POLICY "topup_requests_select_own" ON public.topup_requests
+FOR SELECT TO authenticated USING (auth.uid() = user_id);
+
+REVOKE ALL ON public.topup_requests FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.topup_requests TO authenticated;
+GRANT ALL ON public.topup_requests TO service_role;
+
+CREATE TABLE IF NOT EXISTS public.topup_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  topup_id uuid NOT NULL REFERENCES public.topup_requests(id) ON DELETE CASCADE,
+  sender_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  body text NOT NULL CHECK (length(TRIM(body)) BETWEEN 1 AND 1000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_topup_messages_topup
+  ON public.topup_messages (topup_id, created_at);
+
+ALTER TABLE public.topup_messages ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "topup_messages_select_parties" ON public.topup_messages;
+CREATE POLICY "topup_messages_select_parties" ON public.topup_messages
+FOR SELECT TO authenticated
+USING (
+  public.is_admin()
+  OR EXISTS (
+    SELECT 1 FROM public.topup_requests t
+    WHERE t.id = topup_id AND t.user_id = auth.uid()
+  )
+);
+
+DROP POLICY IF EXISTS "topup_messages_insert_parties" ON public.topup_messages;
+CREATE POLICY "topup_messages_insert_parties" ON public.topup_messages
+FOR INSERT TO authenticated
+WITH CHECK (
+  auth.uid() = sender_id
+  AND (
+    public.is_admin()
+    OR EXISTS (
+      SELECT 1 FROM public.topup_requests t
+      WHERE t.id = topup_id AND t.user_id = auth.uid()
+    )
+  )
+);
+
+REVOKE ALL ON public.topup_messages FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT (topup_id, sender_id, body) ON public.topup_messages TO authenticated;
+
+DROP POLICY IF EXISTS "topup_requests_select_admin" ON public.topup_requests;
+CREATE POLICY "topup_requests_select_admin" ON public.topup_requests
+FOR SELECT TO authenticated
+USING (public.is_admin());
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public' AND tablename = 'topup_messages'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.topup_messages;
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT COALESCE(auth.jwt()->>'aal' = 'aal2', false)
+    AND EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin');
+$$;
+
+REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.reject_topup(p_request_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_admin() THEN RAISE EXCEPTION 'Admin access required'; END IF;
+
+  UPDATE topup_requests SET status = 'rejected'
+    WHERE id = p_request_id AND status = 'pending';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Pending request not found'; END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.reject_topup(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.reject_topup(uuid) TO authenticated;
+
 ALTER TABLE public.topup_requests
   ADD COLUMN package_id uuid REFERENCES public.coin_packages(id) ON DELETE SET NULL,
   ADD COLUMN package_name text,
@@ -61,7 +173,13 @@ CREATE INDEX topup_approved_payment_reference
   ON public.topup_requests (method, upper(btrim(transaction_id)))
   WHERE status = 'approved' AND transaction_id IS NOT NULL;
 
-REVOKE EXECUTE ON FUNCTION public.approve_topup(uuid) FROM PUBLIC, anon, authenticated;
+DO $$
+BEGIN
+  IF to_regprocedure('public.approve_topup(uuid)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.approve_topup(uuid) FROM PUBLIC, anon, authenticated;
+  END IF;
+END;
+$$;
 
 CREATE FUNCTION public.approve_topup(p_request_id uuid, p_method text, p_transaction_id text)
 RETURNS void

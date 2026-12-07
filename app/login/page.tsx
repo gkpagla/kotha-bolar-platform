@@ -1,172 +1,147 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import { ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Loader2, MessageCircle, Eye, EyeOff } from 'lucide-react';
-import { supabase, isSupabaseConfigured, phoneToEmail, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
+import { supabase } from '@/lib/supabase';
 
-export default function LoginPage() {
+export default function AdminLoginPage() {
   const router = useRouter();
-  const { session, profile, loading: authLoading } = useAuth();
-  const [phone, setPhone] = useState('');
-  const [pin, setPin] = useState('');
-  const [showPin, setShowPin] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  const phoneValid = PHONE_REGEX.test(phone);
-  const pinValid = PIN_REGEX.test(pin);
+  const { session, profile, loading } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [factorId, setFactorId] = useState<string | null>(null);
+  const [setup, setSetup] = useState<{ id: string; secret: string } | null>(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
-    if (!authLoading && session && profile) {
-      if (profile.role === 'admin') router.replace('/admin');
-      else void supabase.auth.signOut();
-    }
-  }, [authLoading, session, profile, router]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (!phoneValid) {
-      setError('সঠিক ১১ ডিজিটের ফোন নম্বর দিন (01 দিয়ে শুরু)');
-      return;
-    }
-    if (!pinValid) {
-      setError('পিন অবশ্যই ৬ ডিজিটের হতে হবে');
+    if (!session || !profile || profile.id !== session.user.id) return;
+    if (profile.role !== 'admin') {
+      setError('শুধু অ্যাডমিন প্রবেশ করতে পারবেন।');
+      void supabase.auth.signOut({ scope: 'local' });
       return;
     }
 
-    if (!isSupabaseConfigured) {
-      setError('Supabase সংযোগ এখনো সেট করা হয়নি। হোস্টিং Environment Variables-এ NEXT_PUBLIC_SUPABASE_URL এবং NEXT_PUBLIC_SUPABASE_ANON_KEY যোগ করুন।');
-      return;
-    }
+    let active = true;
+    const check = async () => {
+      const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (!active) return;
+      if (error) {
+        setError('দ্বিতীয় ধাপের অবস্থা যাচাই করা যায়নি।');
+        return;
+      }
+      if (data.currentLevel === 'aal2') {
+        router.replace('/admin');
+        return;
+      }
+      const factors = await supabase.auth.mfa.listFactors();
+      if (!active) return;
+      if (factors.error) setError('অথেন্টিকেটর লোড করা যায়নি।');
+      else setFactorId(factors.data.totp[0]?.id ?? '');
+    };
+    void check();
+    return () => { active = false; };
+  }, [profile, session, router]);
 
-    setSubmitting(true);
-    try {
-    const password = await pinToPassword(phone, pin);
-    const { error: authError } = await supabase.auth.signInWithPassword({
-      email: phoneToEmail(phone),
-      password,
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setWorking(true);
+    setError('');
+    setNotice('');
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    setPassword('');
+    setWorking(false);
+    if (error) setError('ইমেইল বা পাসওয়ার্ড যাচাই করা যায়নি।');
+  }
+
+  async function requestPasswordLink() {
+    setWorking(true);
+    setError('');
+    setNotice('');
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: window.location.origin + '/login',
     });
+    setWorking(false);
+    if (error) setError('পাসওয়ার্ড সেট করার লিংক পাঠানো যায়নি।');
+    else setNotice('অ্যাকাউন্ট থাকলে পাসওয়ার্ড সেট করার লিংক ইমেইলে যাবে।');
+  }
 
-    if (authError) {
-      setError(
-        /invalid login credentials/i.test(authError.message)
-          ? 'ফোন নম্বর বা পিন সঠিক নয়'
-          : authError.message || 'লগইন ব্যর্থ হয়েছে।',
-      );
-      setSubmitting(false);
-      return;
-    }
+  async function enroll() {
+    setWorking(true);
+    setError('');
+    const result = await supabase.auth.mfa.enroll({ factorType: 'totp' });
+    setWorking(false);
+    if (result.error) setError('অথেন্টিকেটর সেটআপ শুরু করা যায়নি।');
+    else setSetup({ id: result.data.id, secret: result.data.totp.secret });
+  }
 
-    const { data } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', (await supabase.auth.getUser()).data.user?.id ?? '')
-      .maybeSingle();
+  async function verify(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const id = setup?.id ?? factorId;
+    if (!id) return;
+    setWorking(true);
+    setError('');
+    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: id, code });
+    setWorking(false);
+    if (error) setError('কোডটি যাচাই হয়নি। নতুন কোড দিয়ে আবার চেষ্টা করুন।');
+    else router.replace('/admin');
+  }
 
-    if (data?.role !== 'admin') { await supabase.auth.signOut(); setError('শুধু অ্যাডমিন প্রবেশ করতে পারবেন'); setSubmitting(false); return; }
-    router.replace('/admin');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'লগইন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।');
-      setSubmitting(false);
-    }
-  };
-
-  if (authLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-white">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+  async function switchAccount() {
+    await supabase.auth.signOut({ scope: 'local' });
+    setSetup(null);
+    setFactorId(null);
+    setCode('');
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-white px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary shadow-lg shadow-primary/30">
-            <MessageCircle className="h-8 w-8 text-primary-foreground" />
-          </div>
-          <h1 className="text-2xl font-bold text-foreground">অ্যাডমিন প্যানেল</h1>
-          <p className="mt-1 text-sm text-muted-foreground">আপনার একাউন্টে লগইন করুন</p>
-        </div>
-
-        <Card className="border-none shadow-md shadow-black/5">
-          <CardHeader className="pb-2">
-            <p className="text-base font-semibold">লগইন</p>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <label htmlFor="phone" className="text-sm font-medium">
-                  ফোন নম্বর
-                </label>
-                <Input
-                  id="phone"
-                  type="tel"
-                  inputMode="numeric"
-                  autoComplete="tel"
-                  placeholder="01712345678"
-                  maxLength={11}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                  className="h-12 text-base"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label htmlFor="pin" className="text-sm font-medium">
-                  পিন (৬ ডিজিট)
-                </label>
-                <div className="relative">
-                  <Input
-                    id="pin"
-                    type={showPin ? 'text' : 'password'}
-                    inputMode="numeric"
-                    autoComplete="current-password"
-                    placeholder="••••••"
-                    maxLength={6}
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                    className="h-12 pr-11 text-base tracking-widest"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPin((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-                    aria-label={showPin ? 'পিন লুকান' : 'পিন দেখান'}
-                  >
-                    {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {error && (
-                <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                  {error}
-                </p>
-              )}
-
-              <Button
-                type="submit"
-                disabled={submitting}
-                className="h-12 w-full text-base font-semibold"
-              >
-                {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : 'লগইন করুন'}
-              </Button>
+    <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-5 py-10">
+      <header className="flex items-center gap-2">
+        <ShieldCheck className="text-primary" aria-hidden="true" />
+        <h1 className="text-xl font-bold">অ্যাডমিন প্রবেশ</h1>
+      </header>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {notice && <p role="status" className="text-sm">{notice}</p>}
+      {loading || (session && profile?.id !== session.user.id) ? (
+        <p role="status">অ্যাকাউন্ট যাচাই হচ্ছে…</p>
+      ) : !session ? (
+        <form onSubmit={signIn} className="grid gap-3">
+          <label className="grid gap-1">ইমেইল
+            <Input type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} required />
+          </label>
+          <label className="grid gap-1">পাসওয়ার্ড
+            <Input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required />
+          </label>
+          <Button type="submit" disabled={working}>প্রবেশ করুন</Button>
+          <Button type="button" variant="outline" disabled={working || !email.includes('@')} onClick={() => void requestPasswordLink()}>
+            পাসওয়ার্ড সেট করার লিংক পাঠান
+          </Button>
+        </form>
+      ) : profile?.role === 'admin' && (
+        <>
+          {factorId === null && !error && <p role="status">দ্বিতীয় ধাপ যাচাই হচ্ছে…</p>}
+          {factorId === '' && !setup && <Button disabled={working} onClick={() => void enroll()}>অথেন্টিকেটর সেটআপ করুন</Button>}
+          {(factorId || setup) && (
+            <form onSubmit={verify} className="grid gap-3">
+              {setup && <p className="break-all text-sm">
+                অথেন্টিকেটর অ্যাপে সময়ভিত্তিক অ্যাকাউন্ট যোগ করে এই সেটআপ কী দিন। <code className="select-all font-semibold">{setup.secret}</code>
+              </p>}
+              <label className="grid gap-1">অথেন্টিকেটরের ছয় ডিজিটের কোড
+                <Input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code}
+                  onChange={event => setCode(event.target.value.replace(/\D/g, ''))} required />
+              </label>
+              <Button disabled={working || code.length !== 6}>কোড যাচাই করুন</Button>
             </form>
-
-            
-          </CardContent>
-        </Card>
-      </div>
+          )}
+          <Button type="button" variant="outline" onClick={() => void switchAccount()}>অন্য অ্যাকাউন্ট ব্যবহার করুন</Button>
+        </>
+      )}
     </main>
   );
 }
