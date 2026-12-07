@@ -232,9 +232,11 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
           }
           if (remoteVideoRef.current) {
             remoteVideoRef.current.srcObject = remote;
-            void remoteVideoRef.current.play().catch(() => undefined);
+            remoteVideoRef.current.muted = false;
+            remoteVideoRef.current.volume = 1;
+            void remoteVideoRef.current.play().then(() => setSoundNeedsTap(false)).catch(() => setSoundNeedsTap(true));
           }
-          if (remoteAudioRef.current && remote.getAudioTracks().length) {
+          if (mediaType === 'audio' && remoteAudioRef.current && remote.getAudioTracks().length) {
             remoteAudioRef.current.srcObject = remote;
             void remoteAudioRef.current.play().then(() => setSoundNeedsTap(false)).catch(() => setSoundNeedsTap(true));
           }
@@ -337,7 +339,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
   }, [callId, active, role, peerId, incoming?.caller_id, mediaType, userId, finish, stopMedia]);
 
   const enableSound = async () => {
-    const player = remoteAudioRef.current;
+    const player = mediaType === 'video' ? remoteVideoRef.current : remoteAudioRef.current;
     if (!player) return;
     try {
       player.muted = false;
@@ -413,7 +415,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
             <div className="grid grid-cols-2 gap-2">
               <div className="min-w-0">
                 <p className="mb-1 text-xs text-gray-500">অপর পক্ষ</p>
-                <video ref={remoteVideoRef} autoPlay muted playsInline
+                <video ref={remoteVideoRef} autoPlay playsInline
                   onDoubleClick={event => void openFullscreen(event.currentTarget)}
                   className="w-full aspect-video rounded-lg bg-black object-cover"/>
               </div>
@@ -425,7 +427,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
               </div>
             </div>
           )}
-          <audio ref={remoteAudioRef} autoPlay playsInline />
+          {mediaType === 'audio' && <audio ref={remoteAudioRef} autoPlay playsInline />}
           {mediaType === 'audio' && (
             <video ref={localVideoRef} muted autoPlay playsInline className="hidden"/>
           )}
