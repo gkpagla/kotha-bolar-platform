@@ -4,12 +4,13 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Coins, Wallet, History, Headphones, User, LogOut,
+  Banknote, Wallet, History, Headphones, User, LogOut,
   RefreshCw, ShieldCheck, TrendingUp, PhoneIncoming,
   Power, CircleDot,
 } from 'lucide-react';
 
 import { RequireAuth, TabBar } from '@/components/tab-bar';
+import { taka } from '@/lib/money';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import CallPanel from '@/components/call-panel';
@@ -19,7 +20,6 @@ function ListenerDashboard() {
   const router = useRouter();
 
   const [balance, setBalance] = useState<number | null>(null);
-  const [earned, setEarned] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -35,20 +35,18 @@ function ListenerDashboard() {
     setError('');
 
     const { data, error } = await supabase
-      .from('wallets')
-      .select('balance, total_earned')
+      .from('cash_wallets')
+      .select('balance_paisa')
       .eq('user_id', profile.id)
       .maybeSingle();
 
     if (error) {
       setError('Wallet তথ্য লোড করা যায়নি।');
       setBalance(null);
-      setEarned(null);
     } else if (data) {
-      setBalance(Number(data.balance));
-      setEarned(Number(data.total_earned));
+      setBalance(Number(data.balance_paisa));
     } else {
-      setError('Wallet পাওয়া যায়নি।');
+      setBalance(0);
     }
 
     setLoading(false);
@@ -84,6 +82,20 @@ function ListenerDashboard() {
       loadPresence();
     }
   }, [profile?.id, loadWallet, loadPresence]);
+
+  useEffect(() => {
+    if (!profile?.id || !isOnline) return;
+    const id = profile.id;
+    const ping = () => {
+      if (document.visibilityState === 'visible') {
+        void supabase.from('presence').update({ last_seen: new Date().toISOString() }).eq('user_id', id);
+      }
+    };
+    ping();
+    const interval = setInterval(ping, 25_000);
+    document.addEventListener('visibilitychange', ping);
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', ping); };
+  }, [profile?.id, isOnline]);
 
   const toggleOnline = async () => {
     if (!profile?.id || statusLoading || isBusy) return;
@@ -154,7 +166,7 @@ function ListenerDashboard() {
             {profile?.nickname || 'প্রিয় Listener'}
           </h2>
           <p className="text-sm text-gray-500 mt-1">
-            মানুষের কথা শুনুন, কয়েন আয় করুন।
+            মানুষের কথা শুনুন, টাকা আয় করুন।
           </p>
         </section>
 
@@ -162,24 +174,16 @@ function ListenerDashboard() {
         <section className="rounded-3xl p-6 text-white bg-gradient-to-br from-violet-600 to-indigo-700 shadow-lg">
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2">
-              <Coins size={22} />
-              <span className="text-sm">আমার কয়েন ব্যালেন্স</span>
+              <Banknote size={22} />
+              <span className="text-sm">আমার টাকা ব্যালেন্স</span>
             </div>
             <Wallet size={24} />
           </div>
 
           <h2 className="text-4xl font-extrabold mt-5">
-            {loading ? '...' : balance?.toLocaleString('en-US') ?? '--'}
-            <span className="text-sm font-normal ml-2">Coins</span>
-          </h2>
+            {loading ? '...' : balance === null ? '—' : taka(balance)}
 
-          <div className="mt-5 pt-4 border-t border-white/20">
-            <p className="text-xs text-white/80">সর্বমোট আয়</p>
-            <p className="text-2xl font-bold mt-1">
-              {loading ? '...' : earned?.toLocaleString('en-US') ?? '--'}
-              <span className="text-xs font-normal ml-2">Coins</span>
-            </p>
-          </div>
+          </h2>
 
           {error && <p className="text-sm mt-3">{error}</p>}
 
@@ -248,7 +252,7 @@ function ListenerDashboard() {
           <div>
             <h3 className="font-bold text-sm">আয়ের হার</h3>
             <p className="text-xs text-gray-500 mt-1">
-              প্রতি মিনিটে ১০ কয়েন খরচের মধ্যে আপনার অংশ ৫০%
+              পেইড সময়ে অডিও ৳২.৫০ ও ভিডিও ৳৫ প্রতি মিনিটের হারে আয়
             </p>
           </div>
         </section>
@@ -272,7 +276,7 @@ function ListenerDashboard() {
           <div className="bg-white rounded-2xl p-4 border border-gray-100">
             <Wallet className="text-violet-600 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার Wallet</h3>
-            <p className="text-xs text-gray-500 mt-1">কয়েন ও ব্যালেন্স</p>
+            <p className="text-xs text-gray-500 mt-1">টাকা ও ব্যালেন্স</p>
           </div>
 
           <div className="bg-white rounded-2xl p-4 border border-gray-100">

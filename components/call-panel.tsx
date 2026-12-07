@@ -3,27 +3,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Phone, PhoneOff, Video, Mic, MicOff, VideoOff } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { taka } from '@/lib/money';
 
 type CallRole = 'caller' | 'listener';
 type IncomingRequest = {
-  id: string;
+  dispatch_id: string;
   caller_id: string;
-  listener_id: string;
-  media_type: 'audio' | 'video';
-  created_at: string;
+  media: 'audio' | 'video';
 };
 
 type CallPanelProps = {
   role: CallRole;
   userId: string;
-  peerId?: string;
-  peerName?: string;
-  peerBusy?: boolean;
 };
 
-export default function CallPanel({ role, userId, peerId, peerName, peerBusy = false }: CallPanelProps) {
+export default function CallPanel({ role, userId }: CallPanelProps) {
   const [incoming, setIncoming] = useState<IncomingRequest | null>(null);
   const [requestId, setRequestId] = useState<string | null>(null);
+  const [peerId, setPeerId] = useState<string | null>(null);
+  const [rates, setRates] = useState<Record<string, number>>({});
   const [callId, setCallId] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<'audio' | 'video'>('video');
   const [status, setStatus] = useState('');
@@ -63,107 +61,118 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
     if (callId && notify) {
       await supabase.from('call_signals').insert({
         call_id: callId, sender_id: userId,
-        recipient_id: role === 'caller' ? peerId : incoming?.caller_id,
+        recipient_id: peerId,
         signal_type: 'hangup', payload: {},
       }).then(() => undefined);
-      await supabase.rpc('finish_call', { p_call_id: callId });
+      await supabase.rpc('cash_end_call', { p_id: callId });
+    } else if (callId) {
+      await supabase.rpc('cash_end_call', { p_id: callId });
     } else if (requestId && role === 'caller') {
-      await supabase.rpc('cancel_call_request', { p_request_id: requestId });
+      await supabase.rpc('cash_end_call', { p_id: requestId, p_connected: false });
     }
     stopMedia();
     setCallId(null);
+    setPeerId(null);
     setRequestId(null);
     setIncoming(null);
     setActive(false);
     setBusy(false);
     setStatus('');
-  }, [callId, requestId, role, peerId, incoming?.caller_id, userId, stopMedia]);
+  }, [callId, requestId, role, peerId, userId, stopMedia]);
 
-  // Polling provides a fallback if realtime delivery is delayed or unavailable.
   useEffect(() => {
-    if (role !== 'listener') return;
+    if (role !== 'caller') return;
+    const load = () => void supabase.from('cash_rates').select('media,customer_paisa').then(({ data }) => {
+      if (data) setRates(Object.fromEntries(data.map(row => [row.media, row.customer_paisa])));
+    });
+    load();
+    const channel = supabase.channel('cash-rates').on('postgres_changes', {
+      event: 'UPDATE', schema: 'public', table: 'cash_rates',
+    }, load).subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [role]);
+
+  useEffect(() => {
+    if (role !== 'listener' || callId) return;
     let alive = true;
     const load = async () => {
-      const { data } = await supabase.from('call_requests')
-        .select('id, caller_id, listener_id, media_type, created_at')
-        .eq('listener_id', userId).eq('status', 'pending')
-        .order('created_at', { ascending: true }).limit(1).maybeSingle();
-      if (alive && data && !callId) setIncoming(data as IncomingRequest);
+      const { data } = await supabase.rpc('cash_incoming');
+      if (alive && Array.isArray(data)) setIncoming((data[0] as IncomingRequest | undefined) ?? null);
     };
-    void load();
-    const timer = setInterval(() => { void load(); }, 2500);
-    return () => { alive = false; clearInterval(timer); };
+    const refresh = () => void load();
+    const channel = supabase.channel('cash-offers-' + userId).on('postgres_changes', {
+      event: '*', schema: 'public', table: 'cash_offers', filter: 'listener_id=eq.' + userId,
+    }, refresh).subscribe(refresh);
+    refresh();
+    const timer = setInterval(refresh, 2500);
+    return () => { alive = false; clearInterval(timer); void supabase.removeChannel(channel); };
   }, [role, userId, callId]);
 
   useEffect(() => {
     if (role !== 'caller' || !requestId || callId) return;
     let alive = true;
     const check = async () => {
-      const { data: req } = await supabase.from('call_requests')
-        .select('status').eq('id', requestId).maybeSingle();
-      if (!alive || !req) return;
-      if (req.status === 'rejected' || req.status === 'cancelled' || req.status === 'expired') {
-        setStatus('কল রিকোয়েস্ট গ্রহণ করা হয়নি।');
+      const { data } = await supabase.from('cash_dispatches').select('state,expires_at,call_id,listener_id')
+        .eq('id', requestId).maybeSingle();
+      if (!alive || !data) return;
+      if (data.state === 'connected' && data.call_id && data.listener_id) {
+        setPeerId(data.listener_id);
+        setCallId(data.call_id);
+        setActive(true);
+        setStatus('কল সংযোগ হচ্ছে…');
+      } else if (data.state === 'closed' || Date.parse(data.expires_at) <= Date.now()) {
+        if (data.state !== 'closed') void supabase.rpc('cash_end_call', { p_id: requestId, p_connected: false });
         setRequestId(null);
         setBusy(false);
-        return;
-      }
-      if (req.status === 'accepted') {
-        const { data } = await supabase.from('calls')
-          .select('id').eq('call_request_id', requestId).maybeSingle();
-        if (alive && data) {
-          setCallId(data.id);
-          setActive(true);
-          setStatus('কল সংযোগ হচ্ছে...');
-        }
+        setStatus('কেউ কল গ্রহণ করেননি। আবার চেষ্টা করুন।');
       }
     };
-    void check();
-    const timer = setInterval(() => { void check(); }, 1800);
-    return () => { alive = false; clearInterval(timer); };
+    const refresh = () => void check();
+    const channel = supabase.channel('cash-dispatch-' + requestId).on('postgres_changes', {
+      event: 'UPDATE', schema: 'public', table: 'cash_dispatches', filter: 'id=eq.' + requestId,
+    }, refresh).subscribe(refresh);
+    refresh();
+    const timer = setInterval(refresh, 1500);
+    return () => { alive = false; clearInterval(timer); void supabase.removeChannel(channel); };
   }, [role, requestId, callId]);
 
   const startCall = async (kind: 'audio' | 'video') => {
-    if (!peerId || busy) return;
+    if (busy || !rates[kind]) return;
     setBusy(true);
     setMediaType(kind);
-    setStatus('কল রিকোয়েস্ট পাঠানো হচ্ছে...');
-    const { data, error } = await supabase.rpc('request_call', {
-      p_listener_id: peerId, p_media_type: kind,
-    });
-    if (error || !data) {
-      setStatus(error?.message || 'রিকোয়েস্ট পাঠানো যায়নি।');
+    setStatus('কল রিকোয়েস্ট পাঠানো হচ্ছে…');
+    const { data, error } = await supabase.rpc('cash_start_call', { p_media: kind, p_expected_paisa: rates[kind] });
+    if (error || typeof data !== 'string') {
+      if (error?.message.includes('rate changed')) {
+        const { data: fresh } = await supabase.from('cash_rates').select('media,customer_paisa');
+        if (fresh) setRates(Object.fromEntries(fresh.map(row => [row.media, row.customer_paisa])));
+        setStatus('কলের দর বদলেছে। নতুন দর দেখে আবার চাপুন।');
+        setBusy(false);
+        return;
+      }
+      setStatus(error?.message.includes('Insufficient') ? 'ব্যালেন্স যথেষ্ট নয়।' : 'কল পাঠানো যায়নি। শ্রোতা উপলব্ধ হলে আবার চেষ্টা করুন।');
       setBusy(false);
       return;
     }
-    setRequestId(data as string);
-    setStatus('Listener-এর উত্তর অপেক্ষা করুন...');
+    setRequestId(data);
+    setStatus('অনলাইন শ্রোতাদের কাছে রিকোয়েস্ট পাঠানো হয়েছে…');
   };
 
   const respond = async (accept: boolean) => {
     if (!incoming || busy) return;
     setBusy(true);
-    if (!accept) {
-      const { error } = await supabase.rpc('respond_call', {
-        p_request_id: incoming.id, p_accept: false,
-      });
-      setIncoming(null);
+    const { data, error } = await supabase.rpc('cash_answer_call', { p_dispatch: incoming.dispatch_id, p_accept: accept });
+    setIncoming(null);
+    if (accept && !error && typeof data === 'string') {
+      setPeerId(incoming.caller_id);
+      setMediaType(incoming.media);
+      setCallId(data);
+      setActive(true);
+      setStatus('কল সংযোগ হচ্ছে…');
+    } else {
       setBusy(false);
-      setStatus(error ? 'রিকোয়েস্ট প্রত্যাখ্যান করা যায়নি।' : 'কল রিকোয়েস্ট প্রত্যাখ্যান করেছেন।');
-      return;
+      setStatus(accept ? 'রিকোয়েস্টটি আর উপলব্ধ নেই।' : 'রিকোয়েস্ট বন্ধ করা হয়েছে।');
     }
-    const { data, error } = await supabase.rpc('respond_call', {
-      p_request_id: incoming.id, p_accept: true,
-    });
-    if (error || !data) {
-      setStatus(error?.message || 'কল গ্রহণ করা যায়নি।');
-      setBusy(false);
-      return;
-    }
-    setMediaType(incoming.media_type);
-    setCallId(data as string);
-    setActive(true);
-    setStatus('কল সংযোগ হচ্ছে...');
   };
 
   // Set up WebRTC and exchange SDP/ICE through participant-protected rows.
@@ -171,7 +180,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
     if (!callId || !active) return;
     let disposed = false;
     let meterTimer: ReturnType<typeof setInterval> | undefined;
-    const peerUserId = role === 'caller' ? peerId : incoming?.caller_id;
+    const peerUserId = peerId;
     if (!peerUserId) return;
 
     const setup = async () => {
@@ -229,22 +238,26 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
           }
         };
         let budgetEndsAt: number | null = null;
+        const connectDeadline = Date.now() + 45_000;
         let checkingBudget = false;
+        let lastHeartbeat = 0;
         let ending = false;
         let disconnectedAt: number | null = null;
         const checkCallBudget = async () => {
           if (disposed || ending || checkingBudget) return;
-          if ((budgetEndsAt !== null && Date.now() >= budgetEndsAt) ||
+          if ((budgetEndsAt === null && Date.now() >= connectDeadline) ||
+              (budgetEndsAt !== null && Date.now() >= budgetEndsAt) ||
               (disconnectedAt !== null && Date.now() - disconnectedAt >= 8000)) {
             ending = true;
             stopMedia();
             await finish(true);
             return;
           }
-          if (budgetEndsAt !== null || pc.connectionState !== 'connected' ||
+          if (Date.now() - lastHeartbeat < 2500 || pc.connectionState !== 'connected' ||
               !remoteStreamRef.current?.getAudioTracks().length) return;
           checkingBudget = true;
-          const { data } = await supabase.rpc('confirm_call_media', { p_call_id: callId });
+          lastHeartbeat = Date.now();
+          const { data } = await supabase.rpc('cash_confirm_call', { p_call: callId });
           if (!disposed && typeof data === 'string') {
             const time = Date.parse(data);
             if (Number.isFinite(time)) budgetEndsAt = time;
@@ -321,7 +334,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
       } catch (error) {
         console.error('WebRTC setup failed:', error);
         setStatus(error instanceof Error ? error.message : 'মাইক্রোফোন/ক্যামেরা চালু করা যায়নি।');
-        setActive(false);
+        void finish(true);
       }
     };
 
@@ -333,7 +346,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
       cleanupChannel?.();
       stopMedia();
     };
-  }, [callId, active, role, peerId, incoming?.caller_id, mediaType, userId, finish, stopMedia]);
+  }, [callId, active, role, peerId, mediaType, userId, finish, stopMedia]);
 
   const toggleMute = () => {
     const next = !muted;
@@ -347,18 +360,17 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
   };
 
   if (role === 'caller' && !requestId && !callId) {
-    if (peerBusy) return <p className="mt-2 text-xs text-orange-600">Listener বর্তমানে অন্য কলে আছেন</p>;
     return (
-      <div className="flex gap-2 mt-2">
-        <button onClick={() => void startCall('audio')} disabled={busy}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button onClick={() => void startCall('audio')} disabled={busy || !rates.audio}
           className="flex-1 rounded-lg bg-orange-50 text-orange-700 px-3 py-2 text-xs font-bold disabled:opacity-50">
-          <span className="inline-flex items-center gap-1"><Phone size={14}/> Voice Call</span>
+          <span className="inline-flex items-center gap-1"><Phone size={14}/> ভয়েস কল{rates.audio ? ' · ' + taka(rates.audio) + '/মিনিট' : ''}</span>
         </button>
-        <button onClick={() => void startCall('video')} disabled={busy}
+        <button onClick={() => void startCall('video')} disabled={busy || !rates.video}
           className="flex-1 rounded-lg bg-rose-50 text-rose-700 px-3 py-2 text-xs font-bold disabled:opacity-50">
-          <span className="inline-flex items-center gap-1"><Video size={14}/> Video Call</span>
+          <span className="inline-flex items-center gap-1"><Video size={14}/> ভিডিও কল{rates.video ? ' · ' + taka(rates.video) + '/মিনিট' : ''}</span>
         </button>
-        {status && <span className="sr-only">{status}</span>}
+        {status && <span className="w-full text-sm" role="status">{status}</span>}
       </div>
     );
   }
@@ -367,7 +379,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
     <section className="mt-3 rounded-xl border bg-white p-3 space-y-3">
       {incoming && role === 'listener' && !callId && (
         <div>
-          <p className="text-sm font-semibold">নতুন {incoming.media_type === 'video' ? 'ভিডিও' : 'ভয়েস'} কল</p>
+          <p className="text-sm font-semibold">নতুন {incoming.media === 'video' ? 'ভিডিও' : 'ভয়েস'} কল</p>
           <div className="flex gap-2 mt-2">
             <button onClick={() => void respond(true)} disabled={busy}
               className="flex-1 rounded-lg bg-green-600 text-white py-2 text-sm font-bold">গ্রহণ</button>

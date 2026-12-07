@@ -3,12 +3,13 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Coins, Headphones, Wallet, History, Gift, LogOut,
+  Banknote, Headphones, Wallet, History, Gift, LogOut,
   RefreshCw, Phone, User, ShieldCheck, Clock,
   Circle, Users
 } from 'lucide-react';
 
 import { RequireAuth, TabBar } from '@/components/tab-bar';
+import { taka } from '@/lib/money';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import CallPanel from '@/components/call-panel';
@@ -42,17 +43,17 @@ function DashboardContent() {
     setError('');
 
     const { data, error } = await supabase
-      .from('wallets')
-      .select('balance')
+      .from('cash_wallets')
+      .select('balance_paisa')
       .eq('user_id', profile.id)
       .maybeSingle();
 
     if (error) {
-      setError('কয়েন ব্যালেন্স লোড করা যায়নি।');
+      setError('টাকা ব্যালেন্স লোড করা যায়নি।');
     } else if (data) {
-      setBalance(Number(data.balance));
+      setBalance(Number(data.balance_paisa));
     } else {
-      setError('Wallet পাওয়া যায়নি।');
+      setBalance(0);
     }
 
     setLoading(false);
@@ -96,7 +97,8 @@ function DashboardContent() {
     const { data: presenceData, error: presenceError } = await supabase
       .from('presence')
       .select('user_id, is_busy')
-      .eq('is_online', true);
+      .eq('is_online', true)
+      .gt('last_seen', new Date(Date.now() - 75_000).toISOString());
 
     if (presenceError) {
       console.error('Presence error:', presenceError);
@@ -194,9 +196,9 @@ function DashboardContent() {
         <section className="rounded-3xl p-6 text-white bg-gradient-to-br from-orange-500 to-rose-600 shadow-lg">
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2">
-              <Coins size={22} />
+              <Banknote size={22} />
               <span className="text-sm font-medium">
-                আপনার কয়েন ব্যালেন্স
+                আপনার টাকা ব্যালেন্স
               </span>
             </div>
             <Wallet size={24} />
@@ -204,9 +206,9 @@ function DashboardContent() {
 
           <div className="mt-5 flex items-center gap-3">
             <h2 className="text-4xl font-extrabold">
-              {loading ? '...' : balance?.toLocaleString('en-US') ?? '--'}
+              {loading ? '...' : balance === null ? '—' : taka(balance)}
             </h2>
-            <span className="text-sm">Coins</span>
+
           </div>
 
           {error && <p className="text-sm mt-2">{error}</p>}
@@ -219,7 +221,7 @@ function DashboardContent() {
           </button>
 
           <p className="text-xs text-white/80 mt-5">
-            আপনার কয়েন নিরাপদে সংরক্ষিত থাকবে।
+            ওয়ালেটে টাকা যোগ করতে ওয়ালেট খুলুন।
           </p>
         </section>
 
@@ -285,6 +287,8 @@ function DashboardContent() {
             </button>
           </div>
 
+          {profile?.id && <CallPanel role="caller" userId={profile.id} />}
+
           {listenerLoading ? (
             <p className="text-center text-sm text-gray-500 py-6">
               Listener খোঁজা হচ্ছে...
@@ -323,9 +327,7 @@ function DashboardContent() {
                     </div>
                   </div>
 
-                  <div className="w-44">
-                    <CallPanel role="caller" userId={profile!.id} peerId={listener.id} peerName={listener.nickname} peerBusy={listener.is_busy} />
-                  </div>
+
                 </div>
               ))}
             </div>
@@ -336,7 +338,7 @@ function DashboardContent() {
           <div className="bg-white rounded-2xl p-4 border border-gray-100">
             <Wallet className="text-orange-500 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার Wallet</h3>
-            <p className="text-xs text-gray-500 mt-1">কয়েন ও লেনদেন</p>
+            <p className="text-xs text-gray-500 mt-1">টাকা ও লেনদেন</p>
           </div>
 
           <div className="bg-white rounded-2xl p-4 border border-gray-100">
