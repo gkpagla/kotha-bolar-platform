@@ -33,6 +33,8 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
   const [active, setActive] = useState(false);
   const [soundNeedsTap, setSoundNeedsTap] = useState(false);
 
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const audioSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
@@ -45,6 +47,10 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
   const offerStarted = useRef(false);
 
   const stopMedia = useCallback(() => {
+    audioSourceRef.current?.disconnect();
+    audioSourceRef.current = null;
+    void audioContextRef.current?.close().catch(() => undefined);
+    audioContextRef.current = null;
     pcRef.current?.close();
     pcRef.current = null;
     localStreamRef.current?.getTracks().forEach(track => track.stop());
@@ -126,6 +132,14 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
   }, [role, requestId, callId, stopMedia]);
 
   const prepareMedia = async (kind: 'audio' | 'video') => {
+    try {
+      const Context = window.AudioContext || (window as any).webkitAudioContext;
+      if (Context) {
+        const ctx: AudioContext = audioContextRef.current ?? new Context();
+        audioContextRef.current = ctx;
+        void ctx.resume().catch(() => undefined);
+      }
+    } catch { /* native audio fallback */ }
     if (localStreamRef.current) return;
     localStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: kind === 'video' });
   };
@@ -192,7 +206,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
         if (disposed) { stream.getTracks().forEach(t => t.stop()); return; }
         localStreamRef.current = stream;
         setMuted(false); setCameraOff(false); setSoundNeedsTap(false);
-        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+        if (localVideoRef.current) { localVideoRef.current.srcObject = stream; void localVideoRef.current.play().catch(() => undefined); }
 
         let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
         let turnAvailable = false;
@@ -218,11 +232,12 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
         if (!turnAvailable) {
           setStatus('TURN সার্ভার সেটআপ হয়নি; কিছু মোবাইল নেটওয়ার্কে কল নাও লাগতে পারে।');
         }
+        if (disposed) return;
         const pc = new RTCPeerConnection({ iceServers });
         pcRef.current = pc;
         remoteStreamRef.current = new MediaStream();
         if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStreamRef.current;
-        if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteStreamRef.current;
+
         stream.getTracks().forEach(track => pc.addTrack(track, stream));
         pc.ontrack = event => {
           const remote = remoteStreamRef.current;
@@ -232,13 +247,20 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
           }
           if (remoteVideoRef.current) {
             remoteVideoRef.current.srcObject = remote;
-            remoteVideoRef.current.muted = false;
-            remoteVideoRef.current.volume = 1;
-            void remoteVideoRef.current.play().then(() => setSoundNeedsTap(false)).catch(() => setSoundNeedsTap(true));
+            remoteVideoRef.current.muted = true;
+            void remoteVideoRef.current.play().catch(() => undefined);
           }
-          if (mediaType === 'audio' && remoteAudioRef.current && remote.getAudioTracks().length) {
-            remoteAudioRef.current.srcObject = remote;
-            void remoteAudioRef.current.play().then(() => setSoundNeedsTap(false)).catch(() => setSoundNeedsTap(true));
+          if (event.track.kind === 'audio') {
+            const ctx = audioContextRef.current;
+            if (ctx && ctx.state === 'running') {
+              audioSourceRef.current?.disconnect();
+              audioSourceRef.current = ctx.createMediaStreamSource(new MediaStream([event.track]));
+              audioSourceRef.current.connect(ctx.destination);
+              setSoundNeedsTap(false);
+            } else if (remoteAudioRef.current) {
+              remoteAudioRef.current.srcObject = new MediaStream([event.track]);
+              void remoteAudioRef.current.play().then(() => setSoundNeedsTap(false)).catch(() => setSoundNeedsTap(true));
+            }
           }
         };
         pc.onicecandidate = event => {
@@ -270,13 +292,13 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
           } else if (row.signal_type === 'offer' && role === 'listener') {
             await pc.setRemoteDescription(new RTCSessionDescription(payload));
             remoteDescriptionReady.current = true;
-            for (const candidate of pendingCandidates.current) await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            for (const candidate of pendingCandidates.current) await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(console.warn);
             pendingCandidates.current = [];
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             await supabase.from('call_signals').insert({
               call_id: callId, sender_id: userId, recipient_id: peerUserId,
-              signal_type: 'answer', payload: answer,
+              signal_type: 'answer', payload: { type: answer.type, sdp: answer.sdp },
             });
           } else if (row.signal_type === 'answer' && role === 'caller' && !pc.currentRemoteDescription) {
             await pc.setRemoteDescription(new RTCSessionDescription(payload));
@@ -315,7 +337,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
           await pc.setLocalDescription(offer);
           await supabase.from('call_signals').insert({
             call_id: callId, sender_id: userId, recipient_id: peerUserId,
-            signal_type: 'offer', payload: offer,
+            signal_type: 'offer', payload: { type: offer.type, sdp: offer.sdp },
           });
           setStatus('অপর পক্ষের সঙ্গে সংযোগ হচ্ছে...');
         }
@@ -339,7 +361,13 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
   }, [callId, active, role, peerId, incoming?.caller_id, mediaType, userId, finish, stopMedia]);
 
   const enableSound = async () => {
-    const player = mediaType === 'video' ? remoteVideoRef.current : remoteAudioRef.current;
+    const player = remoteAudioRef.current;
+    const ctx = audioContextRef.current;
+    const tracks = remoteStreamRef.current?.getAudioTracks() ?? [];
+    if (ctx && tracks.length) {
+      try { await ctx.resume(); if (ctx.state === 'running') { audioSourceRef.current?.disconnect(); audioSourceRef.current = ctx.createMediaStreamSource(new MediaStream(tracks)); audioSourceRef.current.connect(ctx.destination); player?.pause(); setSoundNeedsTap(false); return; } } catch { /* native fallback */ }
+    }
+    if (player && tracks.length) player.srcObject = new MediaStream(tracks);
     if (!player) return;
     try {
       player.muted = false;
@@ -415,7 +443,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
             <div className="grid grid-cols-2 gap-2">
               <div className="min-w-0">
                 <p className="mb-1 text-xs text-gray-500">অপর পক্ষ</p>
-                <video ref={remoteVideoRef} autoPlay playsInline
+                <video ref={remoteVideoRef} autoPlay muted playsInline
                   onDoubleClick={event => void openFullscreen(event.currentTarget)}
                   className="w-full aspect-video rounded-lg bg-black object-cover"/>
               </div>
@@ -427,7 +455,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
               </div>
             </div>
           )}
-          {mediaType === 'audio' && <audio ref={remoteAudioRef} autoPlay playsInline />}
+          <audio ref={remoteAudioRef} autoPlay playsInline />
           {mediaType === 'audio' && (
             <video ref={localVideoRef} muted autoPlay playsInline className="hidden"/>
           )}
