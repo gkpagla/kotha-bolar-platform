@@ -42,7 +42,7 @@ export default function LoginPage() {
     }
 
     if (!isSupabaseConfigured) {
-      setError('Supabase সংযোগ এখনো সেট করা হয়নি। Vercel Environment Variables-এ NEXT_PUBLIC_SUPABASE_URL এবং NEXT_PUBLIC_SUPABASE_ANON_KEY যোগ করুন।');
+      setError('Supabase সংযোগ এখনো সেট করা হয়নি। হোস্টিংয়ের Environment Variables-এ NEXT_PUBLIC_SUPABASE_URL এবং NEXT_PUBLIC_SUPABASE_ANON_KEY যোগ করুন।');
       return;
     }
 
@@ -55,7 +55,7 @@ export default function LoginPage() {
     });
 
     if (authError) {
-      setError(authError.message || 'লগইন ব্যর্থ হয়েছে।');
+      setError('ফোন নম্বর বা পিন সঠিক নয়');
       setSubmitting(false);
       return;
     }
