@@ -286,7 +286,7 @@ function ListenerDashboard() {
             <User className="text-violet-600 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার প্রোফাইল</h3>
             <p className="text-xs text-gray-500 mt-1">
-              'ফোন নম্বর গোপন রাখা হয়েছে'
+              ফোন নম্বর গোপন রাখা হয়েছে
             </p>
           </div>
 
