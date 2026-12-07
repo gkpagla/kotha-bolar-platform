@@ -7,6 +7,7 @@ import {
   Flag, Inbox, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users, XCircle,
 } from 'lucide-react';
 
+import AdminWithdrawals from '@/components/admin-withdrawals';
 import AdminUserDirectory from '@/components/admin-user-directory';
 import { RequireAuth } from '@/components/tab-bar';
 import SupportChat from '@/components/support-chat';
@@ -423,7 +424,8 @@ function AdminContent() {
           <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{views.find((item) => item.id === view)?.label}</h1></div>
           {view === 'inbox' && <SupportInbox refresh={refresh} selected={selected} onSelect={setSelected} />}
           {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); setView('inbox'); }} />}
-          {(view === 'payouts' || view === 'reports') && <OperationsList key={view} view={view} refresh={refresh} />}
+          {view === 'payouts' && <AdminWithdrawals refresh={refresh} />}
+          {view === 'reports' && <OperationsList view="reports" refresh={refresh} />}
           {view === 'settings' && <AdminPasswordForm />}
         </main>
       </div>
