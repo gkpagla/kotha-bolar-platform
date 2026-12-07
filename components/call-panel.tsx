@@ -313,18 +313,16 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
   }, [callId, active, role, peerId, incoming?.caller_id, mediaType, userId, finish, stopMedia]);
 
   const enableSound = async () => {
-    const players = [remoteVideoRef.current, remoteAudioRef.current].filter(Boolean) as HTMLMediaElement[];
-    let played = false;
-    for (const player of players) {
-      try {
-        player.muted = false;
-        await player.play();
-        played = true;
-      } catch (error) {
-        console.warn('Remote media playback is still blocked:', error);
-      }
+    const player = remoteAudioRef.current;
+    if (!player) return;
+    try {
+      player.muted = false;
+      await player.play();
+      setSoundNeedsTap(false);
+    } catch (error) {
+      console.warn('Remote audio playback is still blocked:', error);
+      setSoundNeedsTap(true);
     }
-    setSoundNeedsTap(!played);
   };
 
   const openFullscreen = async (element: HTMLVideoElement | null) => {
@@ -391,7 +389,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
             <div className="grid grid-cols-2 gap-2">
               <div className="min-w-0">
                 <p className="mb-1 text-xs text-gray-500">অপর পক্ষ</p>
-                <video ref={remoteVideoRef} autoPlay playsInline
+                <video ref={remoteVideoRef} autoPlay muted playsInline
                   onDoubleClick={event => void openFullscreen(event.currentTarget)}
                   className="w-full aspect-video rounded-lg bg-black object-cover"/>
               </div>
@@ -403,11 +401,9 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
               </div>
             </div>
           )}
+          <audio ref={remoteAudioRef} autoPlay playsInline />
           {mediaType === 'audio' && (
-            <>
-              <audio ref={remoteAudioRef} autoPlay />
-              <video ref={localVideoRef} muted autoPlay playsInline className="hidden"/>
-            </>
+            <video ref={localVideoRef} muted autoPlay playsInline className="hidden"/>
           )}
           {soundNeedsTap && (
             <button onClick={() => void enableSound()}
