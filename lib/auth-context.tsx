@@ -73,7 +73,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       (_event, newSession) => {
         setSession(newSession);
         if (newSession?.user) {
-          void loadProfile(newSession.user.id);
+          // Defer Supabase work until after the auth callback releases its lock.
+          setTimeout(() => {
+            void loadProfile(newSession.user.id);
+          }, 0);
         } else {
           setProfile(null);
         }
