@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { Loader2, Home as HomeIcon, Wallet as WalletIcon, User as UserIcon } from 'lucide-react';
+import { Loader2, Home as HomeIcon, Wallet as WalletIcon, User as UserIcon, MessageSquare } from 'lucide-react';
 
 /** Guard wrapper: renders children only when signed in, else redirects to /login. */
 export function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -28,12 +28,13 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
 }
 
 export interface TabBarProps {
-  active: 'home' | 'wallet' | 'profile';
+  active: 'home' | 'wallet' | 'profile' | 'support';
 }
 
 const tabs = [
   { key: 'home' as const, label: 'হোম', href: '/home', icon: 'home' },
   { key: 'wallet' as const, label: 'ওয়ালেট', href: '/wallet', icon: 'wallet' },
+  { key: 'support' as const, label: 'লাইভ চ্যাট', href: '/support', icon: 'support' },
   { key: 'profile' as const, label: 'প্রোফাইল', href: '/profile', icon: 'user' },
 ];
 
@@ -45,6 +46,7 @@ export function TabBar({ active }: TabBarProps) {
   const iconFor = (icon: string, isActive: boolean) => {
     const cls = `h-5 w-5 ${isActive ? 'text-primary' : 'text-muted-foreground'}`;
     if (icon === 'home') return <HomeIcon className={cls} />;
+    if (icon === 'support') return <MessageSquare className={cls} />;
     if (icon === 'wallet') return <WalletIcon className={cls} />;
     return <UserIcon className={cls} />;
   };

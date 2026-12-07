@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 
 import { RequireAuth, TabBar } from '@/components/tab-bar';
-import TopupChat from '@/components/topup-chat';
+import { SupportPopup, type SupportTopic } from '@/components/support-chat';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 
@@ -79,7 +79,8 @@ function WalletContent() {
 
   const [submittingPackage, setSubmittingPackage] = useState<string | null>(null);
   const [topupError, setTopupError] = useState(false);
-  const [activeTopupId, setActiveTopupId] = useState<string | null>(null);
+  const [chatTopic, setChatTopic] = useState<SupportTopic | null>(null);
+  const [chatNotice, setChatNotice] = useState('');
 
   const [payoutCoins, setPayoutCoins] = useState('');
   const [payoutMethod, setPayoutMethod] = useState<'bkash' | 'nagad' | 'rocket'>('bkash');
@@ -157,16 +158,19 @@ function WalletContent() {
     if (submittingPackage) return;
     setTopupError(false);
     setSubmittingPackage(pkg.id);
+    setChatNotice('প্যাকেজ রিকোয়েস্ট পাঠানো হচ্ছে…');
+    setChatTopic('message');
 
     const { data, error } = await supabase.rpc('start_topup_chat', { p_package_id: pkg.id }).single<TopupRequest>();
     setSubmittingPackage(null);
     if (error || !data) {
       setTopupError(true);
+      setChatNotice('প্যাকেজ রিকোয়েস্ট পাঠানো যায়নি।');
       return;
     }
 
     setTopups((previous) => [data, ...previous.filter((request) => request.id !== data.id)]);
-    setActiveTopupId(data.id);
+    setChatNotice('প্যাকেজ রিকোয়েস্ট অ্যাডমিনের চ্যাটে গেছে।');
   };
 
   const submitPayout = async () => {
@@ -188,6 +192,8 @@ function WalletContent() {
     }
 
     setPayoutSubmitting(true);
+    setChatNotice('উত্তোলনের রিকোয়েস্ট পাঠানো হচ্ছে…');
+    setChatTopic('withdrawal');
     const { error } = await supabase.rpc('request_payout', {
       p_coins: coins,
       p_method: payoutMethod,
@@ -197,9 +203,11 @@ function WalletContent() {
 
     if (error) {
       setPayoutMsg({ ok: false, text: 'উত্তোলনের অনুরোধ পাঠানো যায়নি' });
+      setChatNotice('উত্তোলনের রিকোয়েস্ট পাঠানো যায়নি।');
       return;
     }
     setPayoutMsg({ ok: true, text: 'অনুরোধ পাঠানো হয়েছে। যাচাই হলে টাকা পাঠানো হবে।' });
+    setChatNotice('উত্তোলনের রিকোয়েস্ট অ্যাডমিনের চ্যাটে গেছে।');
     setPayoutCoins('');
     setPayoutAccount('');
     void loadAll();
@@ -307,17 +315,10 @@ function WalletContent() {
                           {badge.label}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        aria-expanded={activeTopupId === t.id}
-                        onClick={() => setActiveTopupId(activeTopupId === t.id ? null : t.id)}
-                        className="mt-2 text-sm font-medium text-orange-700"
-                      >
-                        {activeTopupId === t.id ? 'চ্যাট বন্ধ করুন' : 'চ্যাট দেখুন'}
+                      <button type="button" className="mt-2 text-sm font-medium text-orange-700"
+                        onClick={() => { setChatNotice(''); setChatTopic('message'); }}>
+                        লাইভ চ্যাট খুলুন
                       </button>
-                      {activeTopupId === t.id && (
-                        <TopupChat key={t.id} topupId={t.id} readOnly={t.status !== 'pending'} />
-                      )}
                     </div>
                   );
                 })}
@@ -455,6 +456,9 @@ function WalletContent() {
         </footer>
       </div>
 
+      {chatTopic && profile && (
+        <SupportPopup userId={profile.id} topic={chatTopic} notice={chatNotice} onClose={() => setChatTopic(null)} />
+      )}
       <TabBar active="wallet" />
     </main>
   );
