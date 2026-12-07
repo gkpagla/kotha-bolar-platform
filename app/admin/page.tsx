@@ -358,7 +358,7 @@ function AdminContent() {
         </section>
 
         <footer className="text-center pt-2">
-          <p className="text-xs text-gray-400">Kotha Bolar Platform © 2026</p>
+          <p className="text-xs text-gray-400">Opurnota © 2026</p>
         </footer>
       </div>
     </main>

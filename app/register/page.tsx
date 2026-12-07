@@ -107,7 +107,7 @@ export default function RegisterPage() {
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-bold text-foreground">নতুন একাউন্ট</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            কথা বলার প্ল্যাটফর্মে স্বাগতম
+            অপূর্নতায় স্বাগতম
           </p>
         </div>
 
