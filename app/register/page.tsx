@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Loader2, Eye, EyeOff, Check, Phone, Headphones } from 'lucide-react';
-import { supabase, isSupabaseConfigured, phoneToEmail, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured, phoneToE164, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
 
 type Role = 'a' | 'b';
 
@@ -67,7 +67,7 @@ export default function RegisterPage() {
     try {
     const password = await pinToPassword(phone, pin);
     const { data, error: authError } = await supabase.auth.signUp({
-      email: phoneToEmail(phone),
+      phone: phoneToE164(phone),
       password,
       options: {
         data: {
@@ -89,7 +89,7 @@ export default function RegisterPage() {
     }
 
     if (!data.session) {
-      setError('একাউন্ট তৈরি হয়েছে, কিন্তু Supabase Email Confirmation চালু আছে। লগইনের আগে Supabase Authentication থেকে Email Confirmations বন্ধ করতে হবে।');
+      setError('অ্যাকাউন্ট তৈরি হয়নি: Supabase Phone Confirmation বন্ধ থাকতে হবে। Phone provider চালু করে Phone Confirmation বন্ধ করুন।');
       setSubmitting(false);
       return;
     }
