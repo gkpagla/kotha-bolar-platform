@@ -17,6 +17,7 @@ interface Listener {
   id: string;
   nickname: string;
   avatar_url: string | null;
+  is_busy: boolean;
 }
 
 function DashboardContent() {
@@ -94,9 +95,8 @@ function DashboardContent() {
     // প্রথমে Online এবং Not Busy Group B খুঁজুন
     const { data: presenceData, error: presenceError } = await supabase
       .from('presence')
-      .select('user_id')
-      .eq('is_online', true)
-      .eq('is_busy', false);
+      .select('user_id, is_busy')
+      .eq('is_online', true);
 
     if (presenceError) {
       console.error('Presence error:', presenceError);
@@ -107,6 +107,7 @@ function DashboardContent() {
     }
 
     const userIds = (presenceData || []).map(item => item.user_id);
+    const busyIds = new Set((presenceData || []).filter(item => item.is_busy).map(item => item.user_id));
 
     if (userIds.length === 0) {
       setListeners([]);
@@ -126,7 +127,7 @@ function DashboardContent() {
       setListenerError('Listener প্রোফাইল লোড করা যায়নি।');
       setListeners([]);
     } else {
-      setListeners(profileData || []);
+      setListeners((profileData || []).map(item => ({ ...item, is_busy: busyIds.has(item.id) })));
     }
 
     setListenerLoading(false);
@@ -316,15 +317,15 @@ function DashboardContent() {
                       <p className="font-bold text-sm">
                         {listener.nickname || 'Listener'}
                       </p>
-                      <p className="text-xs text-green-600 flex items-center gap-1 mt-1">
+                      <p className={`text-xs flex items-center gap-1 mt-1 ${listener.is_busy ? 'text-orange-600' : 'text-green-600'}`}>
                         <Circle size={8} fill="currentColor" />
-                        Online
+                        {listener.is_busy ? 'Busy' : 'Online'}
                       </p>
                     </div>
                   </div>
 
                   <div className="w-44">
-                    <CallPanel role="caller" userId={profile!.id} peerId={listener.id} peerName={listener.nickname} />
+                    <CallPanel role="caller" userId={profile!.id} peerId={listener.id} peerName={listener.nickname} peerBusy={listener.is_busy} />
                   </div>
                 </div>
               ))}
