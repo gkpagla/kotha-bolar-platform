@@ -252,7 +252,7 @@ function DashboardContent() {
 
           <div className="w-full h-2 bg-gray-100 rounded-full mt-4 overflow-hidden">
             <div className="h-full bg-orange-500 rounded-full transition-all"
-              style={{ width: `${(freeUsed / 60) * 100}%` }} />
+              style={{ width: `${Math.min(100, (freeUsed / 60) * 100)}%` }} />
           </div>
 
           <p className="text-xs text-gray-400 mt-3">
@@ -352,7 +352,7 @@ function DashboardContent() {
             <User className="text-orange-500 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার প্রোফাইল</h3>
             <p className="text-xs text-gray-500 mt-1">
-              'ফোন নম্বর গোপন রাখা হয়েছে'
+              ফোন নম্বর গোপন রাখা হয়েছে
             </p>
           </div>
 
