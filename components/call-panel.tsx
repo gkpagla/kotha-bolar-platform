@@ -21,12 +21,6 @@ type CallPanelProps = {
   peerBusy?: boolean;
 };
 
-const RTC_CONFIG: RTCConfiguration = {
-  // STUN enables common direct connections. A TURN service is required for
-  // reliable connectivity on restrictive mobile/carrier networks.
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-};
-
 export default function CallPanel({ role, userId, peerId, peerName, peerBusy = false }: CallPanelProps) {
   const [incoming, setIncoming] = useState<IncomingRequest | null>(null);
   const [requestId, setRequestId] = useState<string | null>(null);
@@ -188,7 +182,31 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
         localStreamRef.current = stream;
         if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
-        const pc = new RTCPeerConnection(RTC_CONFIG);
+        let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+        let turnAvailable = false;
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData.session?.access_token;
+        if (accessToken) {
+          try {
+            const turnResponse = await fetch('/api/turn-credentials', {
+              headers: { Authorization: `Bearer ${accessToken}` },
+              cache: 'no-store',
+            });
+            if (turnResponse.ok) {
+              const turnData = await turnResponse.json();
+              if (Array.isArray(turnData.iceServers) && turnData.iceServers.length > 0) {
+                iceServers = turnData.iceServers as RTCIceServer[];
+                turnAvailable = true;
+              }
+            }
+          } catch {
+            // STUN fallback remains available when TURN cannot be reached.
+          }
+        }
+        if (!turnAvailable) {
+          setStatus('TURN সার্ভার সেটআপ হয়নি; কিছু মোবাইল নেটওয়ার্কে কল নাও লাগতে পারে।');
+        }
+        const pc = new RTCPeerConnection({ iceServers });
         pcRef.current = pc;
         remoteStreamRef.current = new MediaStream();
         if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStreamRef.current;
