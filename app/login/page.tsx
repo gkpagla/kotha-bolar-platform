@@ -107,7 +107,7 @@ export default function AdminLoginPage() {
       setCode('');
     }
 
-    const result = await supabase.auth.mfa.enroll({ factorType: 'totp', issuer: 'Kotha Bolar Admin' });
+    const result = await supabase.auth.mfa.enroll({ factorType: 'totp', issuer: 'Opurnota Admin' });
     setWorking(false);
     if (result.error) {
       if (result.error.code === 'mfa_factor_name_conflict') {
@@ -145,7 +145,7 @@ export default function AdminLoginPage() {
     <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-5 py-10">
       <header className="flex items-center gap-2">
         <ShieldCheck className="text-primary" aria-hidden="true" />
-        <h1 className="text-xl font-bold">অ্যাডমিন প্রবেশ</h1>
+        <h1 className="text-xl font-bold">অপূর্নতা অ্যাডমিন প্রবেশ</h1>
       </header>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="text-sm">{notice}</p>}

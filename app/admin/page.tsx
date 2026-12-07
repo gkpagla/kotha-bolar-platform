@@ -401,7 +401,7 @@ function AdminContent() {
           <div className="flex min-w-0 items-center gap-3">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-500/25 text-indigo-200 ring-1 ring-inset ring-indigo-300/25"><ShieldCheck size={23} /></span>
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold sm:text-base">কথা বলার প্ল্যাটফর্ম</p>
+              <p className="truncate text-sm font-bold sm:text-base">অপূর্নতা</p>
               <p className="text-xs text-slate-300">অ্যাডমিন প্যানেল</p>
             </div>
           </div>
