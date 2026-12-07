@@ -10,8 +10,26 @@ import { supabase } from '@/lib/supabase';
 
 type Request = { id: string; paisa: number; status: string; created_at: string; ref: string | null; due_on: string | null };
 type Entry = { id: number; kind: string; paisa: number; created_at: string; note: string };
+type CallEarning = { id: number; paisa: number; created_at: string; source: string };
+type SettledCall = {
+  id: string; media: string; media_at: string | null; stop_at: string | null; closed_at: string | null;
+};
+
+function timestampMicros(value: string) {
+  const fraction = value.match(/\.(\d+)/)?.[1] ?? '';
+  return Date.parse(value) * 1000 + Number(fraction.padEnd(6, '0').slice(3, 6));
+}
+
+function connectedSeconds(call: SettledCall | undefined) {
+  if (!call?.media_at || !call.closed_at) return null;
+  const closedAt = timestampMicros(call.closed_at);
+  const end = call.stop_at ? Math.min(timestampMicros(call.stop_at), closedAt) : closedAt;
+  const seconds = Math.floor((end - timestampMicros(call.media_at)) / 1_000_000);
+  return Number.isFinite(seconds) ? Math.max(0, seconds) : null;
+}
 
 const date = new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeZone: 'Asia/Dhaka' });
+const count = new Intl.NumberFormat('bn-BD');
 const statuses: Record<string, string> = { pending: 'অপেক্ষমাণ', approved: 'অনুমোদিত', paid: 'পরিশোধিত', rejected: 'বাতিল' };
 const kinds: Record<string, string> = { deposit: 'টাকা জমা', charge: 'কল চার্জ', earning: 'কল আয়', adjustment: 'অ্যাডমিন জমা', withdrawal: 'উত্তোলন', refund: 'টাকা ফেরত', bonus: 'মাসিক উপহার' };
 
@@ -22,6 +40,9 @@ function CashWallet() {
   const [balance, setBalance] = useState<number | null>(null);
   const [requests, setRequests] = useState<Request[]>([]);
   const [ledger, setLedger] = useState<Entry[]>([]);
+  const [earnings, setEarnings] = useState<CallEarning[] | null>(null);
+  const [settledCalls, setSettledCalls] = useState<Record<string, SettledCall>>({});
+  const [historyError, setHistoryError] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -43,16 +64,41 @@ function CashWallet() {
     if (entries.data) setLedger(entries.data);
   }, [id]);
 
+  const loadEarnings = useCallback(async () => {
+    if (!id || !listener) return;
+    const { data, error } = await supabase.from('cash_ledger').select('id,paisa,created_at,source')
+      .eq('user_id', id).eq('kind', 'earning').order('id', { ascending: false }).limit(30);
+    if (error) {
+      setHistoryError(true);
+      return;
+    }
+    const entries: CallEarning[] = data ?? [];
+    if (entries.length === 0) {
+      setEarnings(entries);
+      setSettledCalls({});
+      setHistoryError(false);
+      return;
+    }
+    const calls = await supabase.from('cash_dispatches').select('id,media,media_at,stop_at,closed_at')
+      .eq('listener_id', id).eq('state', 'closed').in('id', entries.map((entry) => entry.source));
+    setEarnings(entries);
+    setHistoryError(Boolean(calls.error));
+    if (calls.data) setSettledCalls(Object.fromEntries(calls.data.map((call) => [call.id, call])));
+  }, [id, listener]);
+
   useEffect(() => {
     if (!id) return;
-    const update = () => void load();
+    const update = () => {
+      void load();
+      void loadEarnings();
+    };
     const channel = supabase.channel('cash-wallet-' + id)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'cash_wallets', filter: 'user_id=eq.' + id }, update)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'cash_requests', filter: 'user_id=eq.' + id }, update)
       .subscribe((state) => { if (state === 'SUBSCRIBED') update(); });
     update();
     return () => { void supabase.removeChannel(channel); };
-  }, [id, load]);
+  }, [id, load, loadEarnings]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -95,6 +141,25 @@ function CashWallet() {
           <h1 className="flex items-center gap-2 text-sm font-semibold"><Wallet size={18} /> টাকা ওয়ালেট</h1>
           <p className="mt-2 text-3xl font-bold">{balance === null ? '—' : taka(balance)}</p>
         </header>
+        {listener && <section id="earnings" className="scroll-mt-4 rounded-2xl border bg-white p-4">
+          <h2 className="font-bold">কলের আয়ের ইতিহাস</h2>
+          {historyError && <p role="alert" className="mt-2 text-sm text-rose-800">
+            আয়ের সব তথ্য লোড করা যায়নি। <button type="button" className="underline" onClick={() => void loadEarnings()}>আবার চেষ্টা করুন</button>
+          </p>}
+          {!historyError && earnings === null && <p className="mt-2 text-sm text-slate-600">আয়ের ইতিহাস লোড হচ্ছে…</p>}
+          {!historyError && earnings?.length === 0 && <p className="mt-2 text-sm text-slate-600">এখনও কোনো কলের আয় নেই।</p>}
+          {!!earnings?.length && <ul className="divide-y">{earnings.map((entry) => {
+            const call = settledCalls[entry.source];
+            const seconds = connectedSeconds(call);
+            return <li key={entry.id} className="flex items-start justify-between gap-3 py-3 text-sm">
+              <div>
+                <p className="font-semibold">{call?.media === 'video' ? 'ভিডিও কল' : call?.media === 'audio' ? 'ভয়েস কল' : 'কল আয়'}</p>
+                <p className="mt-1 text-slate-600">{date.format(new Date(entry.created_at))} · {seconds === null ? 'সময় পাওয়া যায়নি' : `${count.format(seconds)} সেকেন্ড`}</p>
+              </div>
+              <strong className="whitespace-nowrap text-emerald-700">{taka(entry.paisa)}</strong>
+            </li>;
+          })}</ul>}
+        </section>}
         {loadError && <p role="alert" className="text-sm text-rose-800">ওয়ালেটের তথ্য লোড করা যায়নি। <button className="underline" onClick={() => void load()}>আবার চেষ্টা করুন</button></p>}
         <form onSubmit={submit} className="grid gap-3 rounded-2xl border bg-white p-4">
           <h2 className="text-lg font-bold">{listener ? 'টাকা উত্তোলন' : 'টাকা যোগ করুন'}</h2>

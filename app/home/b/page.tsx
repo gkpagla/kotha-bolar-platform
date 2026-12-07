@@ -3,6 +3,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
   Banknote, Wallet, History, Headphones, User, LogOut,
   RefreshCw, ShieldCheck, TrendingUp, PhoneIncoming,
@@ -296,11 +297,11 @@ function ListenerDashboard() {
             <p className="text-xs text-gray-500 mt-1">টাকা ও ব্যালেন্স</p>
           </div>
 
-          <div className="bg-white rounded-2xl p-4 border border-gray-100">
+          <Link href="/wallet#earnings" className="bg-white rounded-2xl p-4 border border-gray-100">
             <History className="text-violet-600 mb-3" size={25} />
             <h3 className="font-bold text-sm">আয়ের ইতিহাস</h3>
-            <p className="text-xs text-gray-500 mt-1">পূর্বের আয়ের তথ্য</p>
-          </div>
+            <p className="text-xs text-gray-500 mt-1">কলের সময় ও জমা টাকা</p>
+          </Link>
 
           <div className="bg-white rounded-2xl p-4 border border-gray-100">
             <User className="text-violet-600 mb-3" size={25} />
