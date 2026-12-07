@@ -275,7 +275,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
           .order('created_at', { ascending: true });
         for (const row of oldSignals || []) await processSignal(row);
 
-        if (role === 'caller' && !offerStarted.current) {
+        if (role === 'caller' && !offerStarted.current && !pc.currentRemoteDescription) {
           offerStarted.current = true;
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
