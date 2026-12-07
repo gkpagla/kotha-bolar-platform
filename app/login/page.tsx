@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Loader2, MessageCircle, Eye, EyeOff } from 'lucide-react';
-import { supabase, isSupabaseConfigured, phoneToE164, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured, phoneToEmail, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
 
 export default function LoginPage() {
@@ -42,7 +42,7 @@ export default function LoginPage() {
     }
 
     if (!isSupabaseConfigured) {
-      setError('Supabase সংযোগ এখনো সেট করা হয়নি। হোস্টিংয়ের Environment Variables-এ NEXT_PUBLIC_SUPABASE_URL এবং NEXT_PUBLIC_SUPABASE_ANON_KEY যোগ করুন।');
+      setError('Supabase সংযোগ এখনো সেট করা হয়নি। হোস্টিং Environment Variables-এ NEXT_PUBLIC_SUPABASE_URL এবং NEXT_PUBLIC_SUPABASE_ANON_KEY যোগ করুন।');
       return;
     }
 
@@ -50,12 +50,16 @@ export default function LoginPage() {
     try {
     const password = await pinToPassword(phone, pin);
     const { error: authError } = await supabase.auth.signInWithPassword({
-      phone: phoneToE164(phone),
+      email: phoneToEmail(phone),
       password,
     });
 
     if (authError) {
-      setError('ফোন নম্বর বা পিন সঠিক নয়');
+      setError(
+        /invalid login credentials/i.test(authError.message)
+          ? 'ফোন নম্বর বা পিন সঠিক নয়'
+          : authError.message || 'লগইন ব্যর্থ হয়েছে।',
+      );
       setSubmitting(false);
       return;
     }
