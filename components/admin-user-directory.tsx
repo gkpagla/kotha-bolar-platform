@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { BadgeCheck, ChevronLeft, ChevronRight, Search, UserRound, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { parseTaka, taka } from '@/lib/money';
 
 type UserRow = {
   id: string;
@@ -28,6 +29,7 @@ const pageSize = 25;
 function ManualCredit({ user, onCredit }: { user: UserRow; onCredit: (coins: number) => void }) {
   const [saving, setSaving] = useState(false);
   const [reference, setReference] = useState<string>();
+  const [direction, setDirection] = useState('credit');
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function credit(event: FormEvent<HTMLFormElement>) {
@@ -35,39 +37,48 @@ function ManualCredit({ user, onCredit }: { user: UserRow; onCredit: (coins: num
     if (saving) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const coins = Number(fields.get('coins'));
-    if (!Number.isSafeInteger(coins) || coins <= 0) return;
+    const amount = parseTaka(String(fields.get('amount')));
+    if (amount === null || amount <= 0 || amount > 100000000) {
+      setResult({ ok: false, text: 'টাকার পরিমাণ সঠিকভাবে লিখুন।' });
+      return;
+    }
+    const adjustment = direction === 'debit' ? -amount : amount;
     const requestId = reference ?? crypto.randomUUID();
     setReference(requestId);
     setSaving(true);
     setResult(null);
-    const { error } = await supabase.rpc('admin_credit_user', {
-      p_user_id: user.id, p_coins: coins, p_reason: String(fields.get('reason')), p_request_id: requestId,
+    const { error } = await supabase.rpc('admin_adjust_cash', {
+      p_user_id: user.id, p_paisa: adjustment, p_reason: String(fields.get('reason')), p_request_id: requestId,
     });
     setSaving(false);
     if (error) {
-      setResult({ ok: false, text: 'কয়েন যোগ করা নিশ্চিত হয়নি। একই তথ্য দিয়ে আবার চেষ্টা করুন।' });
+      setResult({ ok: false, text: 'টাকা যোগ করা নিশ্চিত হয়নি। একই তথ্য দিয়ে আবার চেষ্টা করুন।' });
     } else {
-      onCredit(coins);
+      onCredit(adjustment);
       form.reset();
       setReference(undefined);
-      setResult({ ok: true, text: number.format(coins) + ' কয়েন যোগ হয়েছে।' });
+      setResult({ ok: true, text: taka(amount) + (adjustment>0 ? ' যোগ হয়েছে।' : ' কাটা হয়েছে।') });
     }
   }
 
   return (
     <details className="mt-4 rounded-xl border border-slate-200 p-3">
-      <summary className="cursor-pointer text-sm font-bold text-indigo-800">সরাসরি কয়েন যোগ করুন</summary>
+      <summary className="cursor-pointer text-sm font-bold text-indigo-800">ওয়ালেট সমন্বয় করুন</summary>
       <form onSubmit={credit} className="mt-3 grid gap-3">
-        <label className="grid gap-1 text-sm">কয়েনের পরিমাণ
-          <input name="coins" type="number" min="1" max="2147483647" step="1" required readOnly={Boolean(reference)}
+        <label className="grid gap-1 text-sm">লেনদেনের ধরন
+          <select name="direction" className="rounded border p-2" value={direction} disabled={Boolean(reference)} onChange={(event) => setDirection(event.target.value)}>
+            <option value="credit">টাকা যোগ</option><option value="debit">টাকা কাটা</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">পরিমাণ (টাকা)
+          <input name="amount" inputMode="decimal" required readOnly={Boolean(reference)}
             className="min-w-0 rounded-lg border px-3 py-2" />
         </label>
         <label className="grid gap-1 text-sm">যোগ করার কারণ
           <input name="reason" maxLength={200} required readOnly={Boolean(reference)} className="min-w-0 rounded-lg border px-3 py-2" />
         </label>
         <button disabled={saving} className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
-          {saving ? 'যোগ হচ্ছে…' : 'ওয়ালেটে কয়েন যোগ করুন'}
+          {saving ? 'যোগ হচ্ছে…' : 'ওয়ালেট সমন্বয় নিশ্চিত করুন'}
         </button>
         {result && <p role={result.ok ? 'status' : 'alert'} className={result.ok ? 'text-sm text-teal-800' : 'text-sm text-rose-800'}>{result.text}</p>}
       </form>
@@ -96,7 +107,7 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
     let active = true;
     setLoading(true);
     setLoadError(false);
-    void supabase.rpc('admin_list_users', { p_search: search, p_group: group, p_offset: offset })
+    void supabase.rpc('admin_cash_users', { p_search: search, p_group: group, p_offset: offset })
       .then(({ data, error }) => {
         if (!active) return;
         setUsers(Array.isArray(data) ? data as UserRow[] : []);
@@ -112,12 +123,17 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
     setActivity(null);
     setActivityError(false);
     setActionError(false);
-    void supabase.rpc('admin_user_activity', { p_user_id: selectedId })
-      .then(({ data, error }) => {
-        if (!active) return;
-        setActivity(error ? null : data as Activity | null);
-        setActivityError(Boolean(error));
+    void Promise.all([
+      supabase.rpc('admin_user_activity', { p_user_id: selectedId }),
+      supabase.from('cash_ledger').select('id,kind,paisa,created_at').eq('user_id',selectedId).order('id',{ascending:false}).limit(10),
+    ]).then(([legacy, ledger]) => {
+      if (!active) return;
+      setActivityError(Boolean(legacy.error || ledger.error));
+      if (!legacy.error && !ledger.error) setActivity({
+        calls: (legacy.data as Activity | null)?.calls ?? [],
+        transactions: (ledger.data ?? []).map((row) => ({ id:String(row.id),type:row.kind,amount:row.paisa,created_at:row.created_at })),
       });
+    });
     return () => { active = false; };
   }, [selectedId, refresh, activityRevision]);
 
@@ -170,7 +186,7 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
                     <span className="text-xs text-slate-600">{groups[user.role]} · {user.id.slice(0, 8)}</span>
                   </span>
                   {user.is_verified && <BadgeCheck size={18} className="text-teal-700" aria-label="যাচাইকৃত" />}
-                  <span className="text-xs font-bold tabular-nums">{user.balance === null ? '—' : number.format(user.balance)}</span>
+                  <span className="text-xs font-bold tabular-nums">{user.balance === null ? '—' : taka(user.balance)}</span>
                 </button>
               </li>
             ))}
@@ -191,7 +207,7 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
           </div>
           <dl className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
             {[[ 'ব্যালেন্স', selected.balance ], [ 'আয়', selected.total_earned ], [ 'খরচ', selected.total_spent ]].map(([label, value]) => (
-              <div key={label} className="rounded-xl bg-slate-100 p-2.5"><dt>{label}</dt><dd className="mt-1 text-base font-bold">{typeof value === 'number' ? number.format(value) : '—'}</dd></div>
+              <div key={label} className="rounded-xl bg-slate-100 p-2.5"><dt>{label}</dt><dd className="mt-1 text-base font-bold">{typeof value === 'number' ? taka(value) : '—'}</dd></div>
             ))}
           </dl>
           {selected.role !== 'admin' && (
@@ -212,7 +228,7 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
             : <>
               <h3 className="mt-5 text-sm font-bold">সাম্প্রতিক লেনদেন</h3>
               {activity.transactions.length === 0 ? <p className="mt-1 text-sm text-slate-600">কোনো লেনদেন নেই।</p> : <ul className="mt-1 divide-y divide-slate-100 text-sm">
-                {activity.transactions.map((transaction) => <li className="flex justify-between gap-2 py-2" key={transaction.id}><span>{date.format(new Date(transaction.created_at))} · {transaction.type}</span><strong>{number.format(transaction.amount)} কয়েন</strong></li>)}
+                {activity.transactions.map((transaction) => <li className="flex justify-between gap-2 py-2" key={transaction.id}><span>{date.format(new Date(transaction.created_at))} · {transaction.type}</span><strong>{taka(transaction.amount)}</strong></li>)}
               </ul>}
               <h3 className="mt-5 text-sm font-bold">সাম্প্রতিক কল</h3>
               {activity.calls.length === 0 ? <p className="mt-1 text-sm text-slate-600">কোনো কল নেই।</p> : <ul className="mt-1 divide-y divide-slate-100 text-sm">

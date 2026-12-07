@@ -3,53 +3,30 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowDownToLine, ArrowLeft, CheckCircle2, ChevronRight, Clock3, Coins,
-  Flag, Inbox, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users, XCircle,
+  ArrowDownToLine, ArrowLeft, ChevronRight,
+  Flag, Inbox, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users,
 } from 'lucide-react';
 
-import AdminWithdrawals from '@/components/admin-withdrawals';
+import AdminCash, { CashQueue } from '@/components/admin-cash';
 import AdminUserDirectory from '@/components/admin-user-directory';
 import { RequireAuth } from '@/components/tab-bar';
 import SupportChat from '@/components/support-chat';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 
-type RequestStatus = 'pending' | 'approved' | 'rejected';
 type View = 'inbox' | 'users' | 'payouts' | 'reports' | 'settings';
 
-type Topup = {
-  id: string;
-  user_id: string;
-  amount_bdt: number;
-  coins: number;
-  package_name: string | null;
-  method: string | null;
-  transaction_id: string | null;
-  status: RequestStatus;
-  created_at: string;
-};
-
-type Payout = { id: string; coins: number; method: string; status: string; created_at: string };
 type Report = { id: string; reason: string; status: string; created_at: string };
 
 const views = [
   { id: 'inbox', label: 'লাইভ চ্যাট', icon: Inbox },
   { id: 'users', label: 'ইউজার', icon: Users },
-  { id: 'payouts', label: 'উত্তোলন', icon: ArrowDownToLine },
+  { id: 'payouts', label: 'টাকার হিসাব', icon: ArrowDownToLine },
   { id: 'reports', label: 'রিপোর্ট', icon: Flag },
   { id: 'settings', label: 'সেটিংস', icon: Settings2 },
 ] as const;
 
-const status = {
-  pending: { label: 'অপেক্ষমাণ', tone: 'bg-amber-100 text-amber-900', icon: Clock3 },
-  approved: { label: 'অনুমোদিত', tone: 'bg-teal-100 text-teal-900', icon: CheckCircle2 },
-  rejected: { label: 'বাতিল', tone: 'bg-rose-100 text-rose-900', icon: XCircle },
-};
-
-const methods = { bkash: 'বিকাশ', nagad: 'নগদ', rocket: 'রকেট' } as const;
-const number = new Intl.NumberFormat('bn-BD');
 const date = new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dhaka' });
-const fields = 'id,user_id,amount_bdt,coins,package_name,method,transaction_id,status,created_at';
 
 function AdminPasswordForm() {
   const [saving, setSaving] = useState(false);
@@ -94,106 +71,13 @@ function AdminPasswordForm() {
   );
 }
 
-function PaymentReview({ request, onUpdate }: { request: Topup; onUpdate: () => void }) {
-  const [mode, setMode] = useState<'approve' | 'reject' | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-
-  async function finish(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || request.status !== 'pending' || !mode) return;
-    const payment = new FormData(event.currentTarget);
-    setBusy(true);
-    setError('');
-    const { error } = mode === 'approve'
-      ? await supabase.rpc('approve_topup', {
-        p_request_id: request.id,
-        p_method: payment.get('method'),
-        p_transaction_id: String(payment.get('reference')).trim(),
-      })
-      : await supabase.rpc('reject_topup', { p_request_id: request.id });
-    setBusy(false);
-    if (error) {
-      if (error.message.includes('reference already used')) setError('এই ট্রানজেকশন আইডিতে আগে কয়েন যোগ হয়েছে।');
-      else if (error.message.includes('already processed')) {
-        setError('রিকোয়েস্টটি আগেই প্রক্রিয়া করা হয়েছে।');
-        onUpdate();
-      } else setError('পেমেন্ট আপডেট করা যায়নি। আবার চেষ্টা করুন।');
-    } else {
-      setNotice(mode === 'approve' ? number.format(request.coins) + ' কয়েন যোগ হয়েছে।' : 'রিকোয়েস্ট বাতিল হয়েছে।');
-      setMode(null);
-      onUpdate();
-    }
-  }
-
-  return (
-    <div className="border-t border-slate-200 bg-slate-50 p-4 sm:p-5">
-      {notice && <p role="status" className="mb-3 text-sm font-semibold text-teal-800">{notice}</p>}
-      {error && <p role="alert" className="mb-3 text-sm font-semibold text-rose-800">{error}</p>}
-      {request.status !== 'pending' ? (
-        <p className="text-sm text-slate-700">{status[request.status].label}{request.transaction_id && ' · TrxID ' + request.transaction_id}</p>
-      ) : mode ? (
-        <form onSubmit={finish} className="grid gap-3">
-          {mode === 'approve' ? <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-sm font-semibold">পেমেন্ট মাধ্যম
-                <select name="method" defaultValue={request.method ?? 'bkash'} className="rounded-lg border border-slate-300 bg-white px-3 py-2.5">
-                  {Object.entries(methods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select>
-              </label>
-              <label className="grid gap-1 text-sm font-semibold">যাচাইকৃত ট্রানজেকশন আইডি
-                <input name="reference" required pattern="[A-Za-z0-9]{4,40}" autoCapitalize="characters" autoComplete="off"
-                  defaultValue={request.transaction_id ?? ''} className="min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5" />
-              </label>
-            </div>
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" required className="mt-0.5 h-4 w-4 accent-teal-700" />
-              <span>পেমেন্ট অ্যাপে ৳{number.format(request.amount_bdt)} জমা হয়েছে, আমি যাচাই করেছি।</span>
-            </label>
-          </> : <p className="text-sm">এই পেমেন্ট রিকোয়েস্ট বাতিল করবেন?</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="submit" disabled={busy} className={`rounded-lg px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50 ${mode === 'approve' ? 'bg-teal-800' : 'bg-rose-800'}`}>
-              {busy ? 'অপেক্ষা করুন…' : mode === 'approve' ? number.format(request.coins) + ' কয়েন যোগ করুন' : 'রিকোয়েস্ট বাতিল করুন'}
-            </button>
-            <button type="button" disabled={busy} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm" onClick={() => { setMode(null); setError(''); }}>ফিরুন</button>
-          </div>
-        </form>
-      ) : <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={Boolean(notice)} onClick={() => setMode('approve')} className="inline-flex items-center gap-2 rounded-lg bg-teal-800 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"><Coins size={17} /> পেমেন্ট যাচাই ও কয়েন যোগ</button>
-        <button type="button" disabled={Boolean(notice)} onClick={() => setMode('reject')} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm disabled:opacity-50">বাতিল করুন</button>
-      </div>}
-    </div>
-  );
-}
-
 type Thread = { user_id: string; nickname: string; blocked: boolean; last_message_at: string | null };
 
 function UserConversation({ userId, name, status, onUpdated }: {
   userId: string; name: string; status?: Thread; onUpdated: () => void;
 }) {
-  const [payments, setPayments] = useState<Topup[]>([]);
-  const [paymentId, setPaymentId] = useState<string | null>(null);
   const [blocking, setBlocking] = useState(false);
   const [error, setError] = useState('');
-  const [paymentError, setPaymentError] = useState(false);
-
-  const loadPayments = useCallback(async () => {
-    const { data, error } = await supabase.from('topup_requests').select(fields).eq('user_id', userId)
-      .order('created_at', { ascending: false });
-    setPaymentError(Boolean(error));
-    if (!error) setPayments((data ?? []) as Topup[]);
-  }, [userId]);
-
-  useEffect(() => {
-    void loadPayments();
-    const channel = supabase.channel('support-payments-' + userId).on('postgres_changes', {
-      event: '*', schema: 'public', table: 'topup_requests', filter: 'user_id=eq.' + userId,
-    }, () => void loadPayments()).subscribe((state) => {
-      if (state === 'SUBSCRIBED') void loadPayments();
-    });
-    return () => { void supabase.removeChannel(channel); };
-  }, [loadPayments, userId]);
 
   async function toggleBlock() {
     const blocked = !status?.blocked;
@@ -206,7 +90,6 @@ function UserConversation({ userId, name, status, onUpdated }: {
     else onUpdated();
   }
 
-  const selectedPayment = payments.find((payment) => payment.id === paymentId);
   return (
     <div className="min-w-0 space-y-4">
       <div className="rounded-2xl border border-slate-200 bg-white p-4">
@@ -221,20 +104,7 @@ function UserConversation({ userId, name, status, onUpdated }: {
         {status?.blocked && <p className="mt-2 text-sm text-rose-800">ইউজার ব্লক আছে।</p>}
         <div className="mt-4"><SupportChat userId={userId} admin /></div>
       </div>
-      {(payments.length > 0 || paymentError) && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div className="space-y-2 p-4">
-          <h3 className="font-bold">এই ইউজারের পেমেন্ট</h3>
-          {paymentError && <p role="alert" className="text-sm text-rose-800">পেমেন্ট রিকোয়েস্ট লোড হয়নি।</p>}
-          {payments.map((payment) => (
-            <button key={payment.id} type="button" aria-expanded={paymentId === payment.id} onClick={() => setPaymentId(paymentId === payment.id ? null : payment.id)}
-              className={`flex w-full flex-wrap justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm ${paymentId === payment.id ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200'}`}>
-              <span>{payment.package_name ?? 'কয়েন প্যাকেজ'} · {number.format(payment.coins)} কয়েন · ৳{number.format(payment.amount_bdt)}</span>
-              <span className="font-semibold">{payment.status === 'pending' ? 'অপেক্ষমাণ' : payment.status === 'approved' ? 'অনুমোদিত' : 'বাতিল'}</span>
-            </button>
-          ))}
-        </div>
-        {selectedPayment && <PaymentReview key={selectedPayment.id} request={selectedPayment} onUpdate={() => void loadPayments()} />}
-      </section>}
+      <CashQueue key={userId} kind="deposit" userId={userId} refresh={0} />
     </div>
   );
 }
@@ -324,28 +194,26 @@ function SupportInbox({ refresh, selected, onSelect }: {
   );
 }
 
-function OperationsList({ view, refresh }: { view: 'payouts' | 'reports'; refresh: number }) {
-  const [rows, setRows] = useState<(Payout | Report)[] | null>(null);
+function ReportsList({ refresh }: { refresh: number }) {
+  const [rows, setRows] = useState<Report[] | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     let active = true;
     setRows(null);
     setError(false);
-    const query = view === 'payouts'
-      ? supabase.from('payout_requests').select('id, coins, method, status, created_at')
-      : supabase.from('reports').select('id, reason, status, created_at');
+    const query = supabase.from('reports').select('id, reason, status, created_at');
     void query.order('created_at', { ascending: false }).limit(50).then(({ data, error }) => {
       if (!active) return;
       setError(Boolean(error));
       setRows(data ?? []);
     });
     return () => { active = false; };
-  }, [view, refresh]);
+  }, [refresh]);
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-      <h2 className="text-lg font-bold">{view === 'payouts' ? 'সাম্প্রতিক উত্তোলন রিকোয়েস্ট' : 'সাম্প্রতিক রিপোর্ট'}</h2>
+      <h2 className="text-lg font-bold">সাম্প্রতিক রিপোর্ট</h2>
       {error ? <p role="alert" className="mt-3 text-sm text-rose-800">তালিকা লোড করা যায়নি।</p>
         : !rows ? <p role="status" className="mt-3 text-sm text-slate-600">তালিকা লোড হচ্ছে…</p>
         : rows.length === 0 ? <p className="mt-3 text-sm text-slate-600">কোনো রেকর্ড নেই।</p>
@@ -353,7 +221,7 @@ function OperationsList({ view, refresh }: { view: 'payouts' | 'reports'; refres
           {rows.map((row) => (
             <li key={row.id} className="flex items-start justify-between gap-3 py-3">
               <div className="min-w-0">
-                <p className="break-words text-sm font-semibold">{'reason' in row ? row.reason : number.format(row.coins) + ' কয়েন · ' + (methods[row.method as keyof typeof methods] ?? row.method)}</p>
+                <p className="break-words text-sm font-semibold">{row.reason}</p>
                 <p className="mt-1 text-xs text-slate-600">{date.format(new Date(row.created_at))}</p>
               </div>
               <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-700">{{ pending: 'অপেক্ষমাণ', approved: 'অনুমোদিত', rejected: 'বাতিল', paid: 'পরিশোধিত', open: 'খোলা', resolved: 'সমাধান হয়েছে', dismissed: 'বন্ধ' }[row.status] ?? row.status}</span>
@@ -424,8 +292,8 @@ function AdminContent() {
           <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{views.find((item) => item.id === view)?.label}</h1></div>
           {view === 'inbox' && <SupportInbox refresh={refresh} selected={selected} onSelect={setSelected} />}
           {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); setView('inbox'); }} />}
-          {view === 'payouts' && <AdminWithdrawals refresh={refresh} />}
-          {view === 'reports' && <OperationsList view="reports" refresh={refresh} />}
+          {view === 'payouts' && <AdminCash refresh={refresh} />}
+          {view === 'reports' && <ReportsList refresh={refresh} />}
           {view === 'settings' && <AdminPasswordForm />}
         </main>
       </div>
