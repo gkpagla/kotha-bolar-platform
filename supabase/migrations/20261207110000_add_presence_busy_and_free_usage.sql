@@ -20,7 +20,7 @@ GRANT SELECT ON public.daily_free_usage TO authenticated;
 
 -- The later security_invoker migration expects this view to exist.
 CREATE OR REPLACE VIEW public.listener_directory AS
-SELECT id, nickname, role, language, avatar_url, is_verified, created_at
+SELECT id, nickname, role, avatar_url
 FROM public.profiles
 WHERE role = 'b';
 
