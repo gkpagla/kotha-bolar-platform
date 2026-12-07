@@ -24,7 +24,8 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!authLoading && session && profile) {
-      router.replace(profile.role === 'b' ? '/home/b' : '/home/a');
+      if (profile.role === 'admin') router.replace('/admin');
+      else void supabase.auth.signOut();
     }
   }, [authLoading, session, profile, router]);
 
@@ -70,7 +71,8 @@ export default function LoginPage() {
       .eq('id', (await supabase.auth.getUser()).data.user?.id ?? '')
       .maybeSingle();
 
-    router.replace(data?.role === 'b' ? '/home/b' : '/home/a');
+    if (data?.role !== 'admin') { await supabase.auth.signOut(); setError('শুধু অ্যাডমিন প্রবেশ করতে পারবেন'); setSubmitting(false); return; }
+    router.replace('/admin');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'লগইন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।');
       setSubmitting(false);
@@ -92,7 +94,7 @@ export default function LoginPage() {
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary shadow-lg shadow-primary/30">
             <MessageCircle className="h-8 w-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">কথা বলার প্ল্যাটফর্ম</h1>
+          <h1 className="text-2xl font-bold text-foreground">অ্যাডমিন প্যানেল</h1>
           <p className="mt-1 text-sm text-muted-foreground">আপনার একাউন্টে লগইন করুন</p>
         </div>
 
@@ -161,12 +163,7 @@ export default function LoginPage() {
               </Button>
             </form>
 
-            <p className="mt-6 text-center text-sm text-muted-foreground">
-              একাউন্ট নেই?{' '}
-              <Link href="/register" className="font-semibold text-primary">
-                রেজিস্টার করুন
-              </Link>
-            </p>
+            
           </CardContent>
         </Card>
       </div>
