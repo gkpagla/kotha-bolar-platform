@@ -25,7 +25,8 @@ export default function TopupChat({ topupId, isAdmin = false, readOnly = false }
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [userId, setUserId] = useState<string | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const historyRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
@@ -80,7 +81,7 @@ export default function TopupChat({ topupId, isAdmin = false, readOnly = false }
   }, [topupId, load]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (historyRef.current) historyRef.current.scrollTop = historyRef.current.scrollHeight;
   }, [messages.length]);
 
   const send = async () => {
@@ -110,7 +111,7 @@ export default function TopupChat({ topupId, isAdmin = false, readOnly = false }
         </p>
       </div>
 
-      <div className="max-h-48 overflow-y-auto px-3 py-2 space-y-2">
+      <div ref={historyRef} className={`overflow-y-auto px-3 py-3 space-y-2 ${isAdmin ? 'h-64 sm:h-80' : 'max-h-48'}`}>
         {loading ? (
           <p className="text-xs text-gray-400 py-2 text-center">চ্যাট লোড হচ্ছে...</p>
         ) : messages.length === 0 ? (
@@ -143,12 +144,27 @@ export default function TopupChat({ topupId, isAdmin = false, readOnly = false }
             );
           })
         )}
-        <div ref={bottomRef} />
+
       </div>
 
       {error && <p role="alert" className="px-3 py-2 text-xs text-red-600">{error}</p>}
-      {!readOnly && <div className="flex gap-2 p-2 bg-white border-t border-gray-100">
+      {!readOnly && isAdmin && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-white px-3 pt-3">
+          {[
+            ['ট্রানজেকশন আইডি চাই', 'পেমেন্ট করে থাকলে পেমেন্ট মাধ্যম ও ট্রানজেকশন আইডি লিখুন।'],
+            ['পেমেন্ট যাচাই করছি', 'ধন্যবাদ। আপনার পেমেন্ট যাচাই করছি।'],
+          ].map(([label, message]) => (
+            <button type="button" key={label} onClick={() => { setDraft(message); composerRef.current?.focus(); }}
+              className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700">
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {!readOnly && <div className="flex gap-2 bg-white p-3">
         <input
+          ref={composerRef}
+          aria-label="মেসেজ লিখুন"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -159,12 +175,12 @@ export default function TopupChat({ topupId, isAdmin = false, readOnly = false }
           }}
           placeholder="মেসেজ লিখুন..."
           maxLength={1000}
-          className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-xs"
+          className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm"
         />
         <button
           onClick={() => void send()}
-          disabled={sending || !draft.trim()}
-          className="px-3 rounded-lg bg-orange-500 text-white disabled:opacity-40"
+          disabled={sending || !userId || !draft.trim()}
+          className="px-3 rounded-lg bg-indigo-700 text-white disabled:opacity-40"
           aria-label="পাঠান"
         >
           {sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
