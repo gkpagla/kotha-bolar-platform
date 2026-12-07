@@ -3,6 +3,10 @@
   and must be reviewed before it is applied to the live Supabase project.
   Existing auth, profile, wallet and transaction data are not modified.
 */
+alter table public.call_requests
+  add column if not exists media_type text not null default 'video'
+  check (media_type in ('audio','video'));
+
 create table if not exists public.call_signals (
   id uuid primary key default gen_random_uuid(),
   call_id uuid not null references public.calls(id) on delete cascade,
@@ -48,7 +52,7 @@ grant select, insert on public.call_signals to authenticated;
 -- only by the participant-checked RPC functions below.
 drop policy if exists call_requests_update_parties on public.call_requests;
 
-create or replace function public.request_call(p_listener_id uuid)
+create or replace function public.request_call(p_listener_id uuid, p_media_type text default 'video')
 returns uuid
 language plpgsql
 security definer
@@ -59,6 +63,7 @@ declare
   v_request_id uuid;
 begin
   if v_caller is null then raise exception 'Authentication required'; end if;
+  if p_media_type not in ('audio','video') then raise exception 'Invalid call type'; end if;
   if v_caller = p_listener_id then raise exception 'Cannot call yourself'; end if;
   if not exists (select 1 from profiles where id = v_caller and role = 'a') then
     raise exception 'Only callers can start calls';
@@ -73,8 +78,8 @@ begin
     where caller_id = v_caller and status = 'pending'
   ) then raise exception 'You already have a pending request'; end if;
 
-  insert into call_requests(caller_id, listener_id, status)
-  values (v_caller, p_listener_id, 'pending')
+  insert into call_requests(caller_id, listener_id, status, media_type)
+  values (v_caller, p_listener_id, 'pending', p_media_type)
   returning id into v_request_id;
   return v_request_id;
 end;
@@ -145,10 +150,10 @@ begin
 end;
 $$;
 
-revoke all on function public.request_call(uuid) from public;
+revoke all on function public.request_call(uuid, text) from public;
 revoke all on function public.respond_call(uuid, boolean) from public;
 revoke all on function public.finish_call(uuid) from public;
-grant execute on function public.request_call(uuid) to authenticated;
+grant execute on function public.request_call(uuid, text) to authenticated;
 grant execute on function public.respond_call(uuid, boolean) to authenticated;
 grant execute on function public.finish_call(uuid) to authenticated;
 
