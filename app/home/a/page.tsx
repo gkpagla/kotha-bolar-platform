@@ -101,7 +101,6 @@ function DashboardContent() {
     if (presenceError) {
       console.error('Presence error:', presenceError);
       setListenerError('Listener তালিকা লোড করা যায়নি।');
-      setListeners([]);
       setListenerLoading(false);
       return;
     }
@@ -124,7 +123,6 @@ function DashboardContent() {
     if (profileError) {
       console.error('Profile error:', profileError);
       setListenerError('Listener প্রোফাইল লোড করা যায়নি।');
-      setListeners([]);
     } else {
       setListeners((profileData || []).map(item => ({ ...item, is_busy: busyIds.has(item.id) })));
     }
@@ -285,11 +283,11 @@ function DashboardContent() {
             </button>
           </div>
 
-          {listenerLoading ? (
+          {listenerLoading && listeners.length === 0 ? (
             <p className="text-center text-sm text-gray-500 py-6">
               Listener খোঁজা হচ্ছে...
             </p>
-          ) : listenerError ? (
+          ) : listenerError && listeners.length === 0 ? (
             <p className="text-center text-sm text-red-500 py-6">
               {listenerError}
             </p>
