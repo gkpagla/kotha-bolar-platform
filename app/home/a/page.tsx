@@ -64,12 +64,14 @@ function DashboardContent() {
 
     setFreeLoading(true);
 
-    const today = new Intl.DateTimeFormat('en-CA', {
+    const dateParts = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Dhaka',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(new Date());
+    }).formatToParts(new Date());
+    const part = (type: 'year' | 'month' | 'day') => dateParts.find((item) => item.type === type)?.value;
+    const today = `${part('year')}-${part('month')}-${part('day')}`;
 
     const { data, error } = await supabase
       .from('daily_free_usage')
@@ -149,10 +151,11 @@ function DashboardContent() {
 
     const interval = setInterval(() => {
       loadListeners();
+      loadFreeUsage();
     }, 15000);
 
     return () => clearInterval(interval);
-  }, [profile?.id, refreshDashboard, loadListeners]);
+  }, [profile?.id, refreshDashboard, loadListeners, loadFreeUsage]);
 
   const handleLogout = async () => {
     await signOut();

@@ -38,6 +38,8 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   const [active, setActive] = useState(false);
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [remoteVideoReady, setRemoteVideoReady] = useState(false);
+  const [freeRemaining, setFreeRemaining] = useState<number | null>(null);
+  const [receipt, setReceipt] = useState('');
   const finishing = useRef(false);
   const preparing = useRef(false);
 
@@ -75,6 +77,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     setCameraOff(false);
     setSoundBlocked(false);
     setRemoteVideoReady(false);
+    setFreeRemaining(null);
     setStatus(message || 'কল শেষ হচ্ছে…');
     try {
       if (callId && notify && peerId) {
@@ -90,12 +93,30 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         if (error) throw error;
       }
       setStatus(message || 'কল শেষ হয়েছে।');
+      void onSettled?.();
+      if (callId) {
+        const { data: settled } = await supabase.from('cash_dispatches')
+          .select('id,paid_seconds').eq('call_id', callId).eq('state', 'closed')
+          .abortSignal(AbortSignal.timeout(3000)).maybeSingle();
+        if (settled) {
+          const kind = role === 'caller' ? 'charge' : 'earning';
+          if (settled.paid_seconds === 0) {
+            setReceipt(role === 'caller' ? 'পেইড সময় ০ সেকেন্ড, চার্জ ৳০।' : 'পেইড সময় ০ সেকেন্ড, আয় ৳০।');
+          } else {
+            const { data: entry } = await supabase.from('cash_ledger').select('paisa')
+              .eq('source', settled.id).eq('user_id', userId).eq('kind', kind)
+              .abortSignal(AbortSignal.timeout(3000)).maybeSingle();
+            if (entry) {
+              setReceipt(`পেইড সময় ${settled.paid_seconds} সেকেন্ড · ${role === 'caller' ? 'চার্জ' : 'আয়'} ${taka(Math.abs(Number(entry.paisa)))}`);
+            }
+          }
+        }
+      }
     } catch {
       setStatus('কল বন্ধ হয়েছে। সংযোগ ফিরলে ব্যালেন্স রিফ্রেশ করুন।');
     } finally {
       setBusy(false);
       finishing.current = false;
-      onSettled?.();
     }
   }, [callId, requestId, role, peerId, userId, stopMedia, onSettled]);
 
@@ -178,6 +199,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     if (busy || preparing.current || !rates[kind]) return;
     preparing.current = true;
     setBusy(true);
+    setReceipt('');
     setMediaType(kind);
     setStatus('ক্যামেরা ও মাইক প্রস্তুত হচ্ছে…');
     try {
@@ -217,6 +239,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     const offer = incoming;
     preparing.current = true;
     setBusy(true);
+    if (accept) setReceipt('');
     try {
       if (accept) {
         setStatus('ক্যামেরা ও মাইক প্রস্তুত হচ্ছে…');
@@ -298,9 +321,11 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         let heartbeat = 0;
         const setupDeadline = Date.now() + 35_000;
         let lostAt: number | null = null;
+        let freeEnd: number | null = null;
         const meter = async () => {
           if (stopped() || checking || stoppedByServer) return;
           const now = Date.now();
+          if (freeEnd !== null) setFreeRemaining(Math.max(0, Math.ceil((freeEnd - now) / 1000)));
           if ((deadline === null && now >= setupDeadline) || (deadline !== null && now >= deadline) ||
               (lostAt !== null && now - lostAt >= 8000)) {
             stoppedByServer = true;
@@ -409,12 +434,16 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
             const [signals, dispatch] = await Promise.all([
               supabase.from('call_signals').select('id,signal_type,payload').eq('call_id', call)
                 .eq('recipient_id', userId).order('created_at').order('id').limit(300).abortSignal(AbortSignal.timeout(3500)),
-              supabase.from('cash_dispatches').select('state').eq('call_id', call).abortSignal(AbortSignal.timeout(3500)).maybeSingle(),
+              supabase.from('cash_dispatches').select('state,media_at,free_seconds').eq('call_id', call).abortSignal(AbortSignal.timeout(3500)).maybeSingle(),
             ]);
             if (stopped()) return;
             if (dispatch.data?.state === 'closed') {
               await finish(false, 'কল শেষ হয়েছে।');
               return;
+            }
+            if (dispatch.data?.media_at && freeEnd === null) {
+              freeEnd = Date.parse(dispatch.data.media_at) + dispatch.data.free_seconds * 1000;
+              setFreeRemaining(Math.max(0, Math.ceil((freeEnd - Date.now()) / 1000)));
             }
             for (const row of signals.data ?? []) enqueue(row);
             if (role === 'caller' && !offerSent) {
@@ -483,6 +512,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           <span className="inline-flex items-center gap-1"><Video size={14}/> ভিডিও কল{rates.video ? ' · ' + taka(rates.video) + '/মিনিট' : ''}</span>
         </button>
         {status && <span className="w-full text-sm" role="status">{status}</span>}
+        {receipt && <p className="w-full rounded-lg bg-slate-100 px-3 py-2 text-sm">{receipt}</p>}
       </div>
     );
   }
@@ -494,6 +524,12 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         <header className="z-10 px-5 pb-3 pt-[max(1.25rem,env(safe-area-inset-top))]">
           <h1 className="text-lg font-bold">{mediaType === 'video' ? 'ভিডিও কল' : 'ভয়েস কল'}</h1>
           <p role="status" className="mt-1 text-sm text-slate-300">{status}</p>
+          {freeRemaining !== null && <p className="mt-1 text-sm font-semibold">
+            {freeRemaining > 0 ? `ফ্রি সময় বাকি ${freeRemaining} সেকেন্ড` : 'পেইড কল চলছে'}
+          </p>}
+          {freeRemaining !== null && <p className="mt-1 text-xs text-slate-300">
+            {role === 'caller' ? 'ফ্রি সময়ের পর প্রতি শুরু হওয়া পেইড মিনিটে চার্জ।' : 'ফ্রি সময়ের পর প্রতি পেইড সেকেন্ডে আনুপাতিক আয়।'}
+          </p>}
         </header>
         <div className="relative min-h-0 flex-1">
           <audio ref={remoteAudioRef} autoPlay />
