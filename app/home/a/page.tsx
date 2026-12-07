@@ -237,7 +237,7 @@ function DashboardContent() {
               <div>
                 <h3 className="font-bold text-sm">দৈনিক ফ্রি সময়</h3>
                 <p className="text-xs text-gray-500 mt-1">
-                  প্রতিদিন ৬০ সেকেন্ড
+                  দিনে একবার, সর্বোচ্চ ৬০ সেকেন্ড
                 </p>
               </div>
             </div>
@@ -252,7 +252,7 @@ function DashboardContent() {
               </h2>
             </div>
             <p className="text-xs text-gray-500">
-              ব্যবহৃত: {freeLoading ? '...' : `${freeUsed}s`}
+              {freeLoading ? '...' : remaining === 0 ? 'আজকের সুযোগ শেষ' : 'প্রথম সংযুক্ত কলের জন্য'}
             </p>
           </div>
 
@@ -262,7 +262,7 @@ function DashboardContent() {
           </div>
 
           <p className="text-xs text-gray-400 mt-3">
-            প্রতিদিন বাংলাদেশ সময় রাত ১২টায় নতুন ফ্রি সময় শুরু হবে।
+            প্রথম সংযুক্ত কল আগেই শেষ করলেও সেদিনের ফ্রি সুযোগ শেষ হবে। বাংলাদেশ সময় রাত ১২টায় নতুন সুযোগ পাবেন।
           </p>
         </section>
 

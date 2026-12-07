@@ -100,14 +100,17 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           .abortSignal(AbortSignal.timeout(3000)).maybeSingle();
         if (settled) {
           const kind = role === 'caller' ? 'charge' : 'earning';
-          if (settled.paid_seconds === 0) {
-            setReceipt(role === 'caller' ? 'পেইড সময় ০ সেকেন্ড, চার্জ ৳০।' : 'পেইড সময় ০ সেকেন্ড, আয় ৳০।');
+          if (role === 'caller' && settled.paid_seconds === 0) {
+            setReceipt('পেইড সময় ০ সেকেন্ড, চার্জ ৳০।');
           } else {
-            const { data: entry } = await supabase.from('cash_ledger').select('paisa')
+            const { data: entry, error } = await supabase.from('cash_ledger').select('paisa')
               .eq('source', settled.id).eq('user_id', userId).eq('kind', kind)
               .abortSignal(AbortSignal.timeout(3000)).maybeSingle();
-            if (entry) {
-              setReceipt(`পেইড সময় ${settled.paid_seconds} সেকেন্ড · ${role === 'caller' ? 'চার্জ' : 'আয়'} ${taka(Math.abs(Number(entry.paisa)))}`);
+            if (!error) {
+              const amount = taka(Math.abs(Number(entry?.paisa ?? 0)));
+              setReceipt(role === 'caller'
+                ? `পেইড সময় ${settled.paid_seconds} সেকেন্ড · চার্জ ${amount}`
+                : `এই কলের আয় ${amount}`);
             }
           }
         }
@@ -528,7 +531,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
             {freeRemaining > 0 ? `ফ্রি সময় বাকি ${freeRemaining} সেকেন্ড` : 'পেইড কল চলছে'}
           </p>}
           {freeRemaining !== null && <p className="mt-1 text-xs text-slate-300">
-            {role === 'caller' ? 'ফ্রি সময়ের পর প্রতি শুরু হওয়া পেইড মিনিটে চার্জ।' : 'ফ্রি সময়ের পর প্রতি পেইড সেকেন্ডে আনুপাতিক আয়।'}
+            {role === 'caller' ? 'ফ্রি সময়ের পর প্রতি শুরু হওয়া পেইড মিনিটে চার্জ।' : 'ফ্রি ও পেইড উভয় সময়েই প্রতি সংযুক্ত সেকেন্ডে আয়।'}
           </p>}
         </header>
         <div className="relative min-h-0 flex-1">

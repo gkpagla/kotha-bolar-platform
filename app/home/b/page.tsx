@@ -269,7 +269,7 @@ function ListenerDashboard() {
           <div>
             <h3 className="font-bold text-sm">আয়ের হার</h3>
             <p className="text-xs text-gray-500 mt-1">
-              পেইড সময়ে অডিও ৳২.৫০ ও ভিডিও ৳৫ প্রতি মিনিটের হারে আয়
+              ফ্রি ও পেইড উভয় সময়েই অডিও ৳২.৫০ ও ভিডিও ৳৫ প্রতি মিনিটের হারে সেকেন্ডভিত্তিক আয়
             </p>
           </div>
         </section>
