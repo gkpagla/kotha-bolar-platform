@@ -132,7 +132,7 @@ function ListenerDashboard() {
         <div className="max-w-lg mx-auto flex justify-between items-center">
           <div>
             <h1 className="text-xl font-extrabold text-violet-600">
-              কথা বলার
+              অপূর্নতা
             </h1>
             <p className="text-xs text-gray-500">Listener Dashboard</p>
           </div>
@@ -298,7 +298,7 @@ function ListenerDashboard() {
 
         <footer className="text-center pt-4">
           <p className="text-xs text-gray-400">
-            Kotha Bolar Platform © 2026
+            Opurnota © 2026
           </p>
         </footer>
       </div>

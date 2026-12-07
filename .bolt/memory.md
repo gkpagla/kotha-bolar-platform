@@ -2,7 +2,7 @@
 
 ## Product intent & audience
 
-- "Kotha Bolar Platform" (কথা বলার প্ল্যাটফর্ম): mobile-first PWA, two-sided real-time voice/video call marketplace.
+- "Opurnota" (অপূর্নতা): mobile-first PWA, two-sided real-time voice/video call marketplace.
 - Group A (দল এ) pays coins to talk; Group B (দল বি) are verified listeners earning coins; Admin manages users, payouts, reports.
 - Coin economy: 10 coins/min, 50/50 listener/platform split; 1 free minute/day per A account.
 - Bengali-speaking audience; all UI text in Unicode Bangla (not transliteration).

@@ -1,6 +1,6 @@
 {
-  "name": "কথা বলার প্ল্যাটফর্ম",
-  "short_name": "কথা বলুন",
+  "name": "অপূর্নতা",
+  "short_name": "অপূর্নতা",
   "description": "রিয়েল-টাইম ভয়েস কল মার্কেটপ্লেস",
   "start_url": "/",
   "display": "standalone",
