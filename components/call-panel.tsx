@@ -18,6 +18,7 @@ type CallPanelProps = {
   userId: string;
   peerId?: string;
   peerName?: string;
+  peerBusy?: boolean;
 };
 
 const RTC_CONFIG: RTCConfiguration = {
@@ -26,7 +27,7 @@ const RTC_CONFIG: RTCConfiguration = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 };
 
-export default function CallPanel({ role, userId, peerId, peerName }: CallPanelProps) {
+export default function CallPanel({ role, userId, peerId, peerName, peerBusy = false }: CallPanelProps) {
   const [incoming, setIncoming] = useState<IncomingRequest | null>(null);
   const [requestId, setRequestId] = useState<string | null>(null);
   const [callId, setCallId] = useState<string | null>(null);
@@ -296,6 +297,7 @@ export default function CallPanel({ role, userId, peerId, peerName }: CallPanelP
   };
 
   if (role === 'caller' && !requestId && !callId) {
+    if (peerBusy) return <p className="mt-2 text-xs text-orange-600">Listener বর্তমানে অন্য কলে আছেন</p>;
     return (
       <div className="flex gap-2 mt-2">
         <button onClick={() => void startCall('audio')} disabled={busy}
