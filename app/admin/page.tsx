@@ -51,6 +51,13 @@ interface UserRow {
   wallets: { balance: number }[] | null;
 }
 
+interface CashMetrics {
+  income: number;
+  listenerEarnings: number;
+  subsidy: number;
+  activeCalls: number;
+}
+
 function timeAgoBn(iso: string): string {
   const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
   if (mins < 1) return 'এইমাত্র';
@@ -74,10 +81,12 @@ function AdminContent() {
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
+  const [cashMetrics, setCashMetrics] = useState<CashMetrics>({ income: 0, listenerEarnings: 0, subsidy: 0, activeCalls: 0 });
+  const [userSearch, setUserSearch] = useState('');
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    const [{ data: tops }, { data: pays }, { data: reps }, { data: usrs }] = await Promise.all([
+    const [{ data: tops }, { data: pays }, { data: reps }, { data: usrs }, { data: ledger }, { data: calls }] = await Promise.all([
       supabase
         .from('topup_requests')
         .select('*, profiles(nickname)')
@@ -97,11 +106,17 @@ function AdminContent() {
         .select('id, nickname, role, is_verified, created_at, wallets(balance)')
         .order('created_at', { ascending: false })
         .limit(100),
+      supabase.from('cash_ledger').select('kind,paisa').in('kind', ['charge', 'earning', 'platform']).limit(5000),
+      supabase.from('cash_dispatches').select('state').in('state', ['ringing', 'connected']),
     ]);
     setTopups((tops as TopupRow[]) || []);
     setPayouts((pays as PayoutRow[]) || []);
     setReports(reps || []);
     setUsers((usrs as UserRow[]) || []);
+    const income = (ledger || []).filter((row) => row.kind === 'platform').reduce((sum, row) => sum + Number(row.paisa || 0), 0);
+    const listenerEarnings = (ledger || []).filter((row) => row.kind === 'earning').reduce((sum, row) => sum + Number(row.paisa || 0), 0);
+    const subsidy = Math.max(0, -income);
+    setCashMetrics({ income, listenerEarnings, subsidy, activeCalls: (calls || []).length });
     setLoading(false);
   }, []);
 
@@ -157,6 +172,7 @@ function AdminContent() {
   const doneTopups = topups.filter((t) => t.status !== 'pending');
   const pendingPayouts = payouts.filter((p) => p.status === 'pending');
   const donePayouts = payouts.filter((p) => p.status !== 'pending');
+  const visibleUsers = users.filter((user) => !userSearch.trim() || `${user.nickname} ${user.id}`.toLowerCase().includes(userSearch.trim().toLowerCase()));
 
   return (
     <main className="min-h-screen bg-[#f7f7fb] text-gray-900 pb-10">
@@ -181,6 +197,23 @@ function AdminContent() {
 
       <div className="max-w-2xl mx-auto px-5 pt-6 space-y-6">
         {msg && <p className="rounded-xl bg-red-50 text-red-600 text-sm px-4 py-2">{msg}</p>}
+
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="রিয়েলটাইম হিসাব">
+          {[
+            ['Platform income', cashMetrics.income],
+            ['Group B earning', cashMetrics.listenerEarnings],
+            ['Free subsidy', cashMetrics.subsidy],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="rounded-2xl bg-gradient-to-br from-orange-500 to-rose-500 p-4 text-white shadow-sm">
+              <p className="text-[11px] text-white/80">{label}</p>
+              <p className="mt-2 text-xl font-extrabold">৳{(Number(value) / 100).toLocaleString('bn-BD')}</p>
+            </div>
+          ))}
+          <div className="rounded-2xl bg-slate-900 p-4 text-white shadow-sm">
+            <p className="text-[11px] text-white/70">Active calls</p>
+            <p className="mt-2 text-xl font-extrabold">{cashMetrics.activeCalls.toLocaleString('bn-BD')}</p>
+          </div>
+        </section>
 
         {/* Top-ups */}
         <section className="bg-white rounded-2xl p-5 border border-gray-100">
@@ -309,8 +342,9 @@ function AdminContent() {
           <h2 className="font-bold flex items-center gap-2">
             <Users size={18} className="text-orange-600" /> ইউজার
           </h2>
+          <input value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="নাম বা ইউজার আইডি দিয়ে খুঁজুন" className="mt-4 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-400" />
           <div className="mt-4 space-y-2">
-            {users.map((u) => (
+            {visibleUsers.map((u) => (
               <div key={u.id} className="flex items-center justify-between rounded-xl border border-gray-100 px-3 py-2">
                 <div>
                   <p className="text-sm font-medium">
@@ -326,6 +360,7 @@ function AdminContent() {
                 {u.is_verified && <Ban size={14} className="text-green-500" aria-label="ভেরিফায়েড" />}
               </div>
             ))}
+            {visibleUsers.length === 0 && <p className="text-sm text-gray-500">কোনো ইউজার পাওয়া যায়নি।</p>}
           </div>
         </section>
 
