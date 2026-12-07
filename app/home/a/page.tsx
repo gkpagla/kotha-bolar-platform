@@ -11,6 +11,7 @@ import {
 import { RequireAuth } from '@/components/tab-bar';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
+import CallPanel from '@/components/call-panel';
 
 interface Listener {
   id: string;
@@ -322,13 +323,9 @@ function DashboardContent() {
                     </div>
                   </div>
 
-                  <button disabled
-                    className="bg-orange-500 text-white text-xs font-bold px-3 py-2 rounded-lg opacity-60">
-                    <span className="flex items-center gap-1">
-                      <Phone size={13} />
-                      কল করুন
-                    </span>
-                  </button>
+                  <div className="w-44">
+                    <CallPanel role="caller" userId={profile!.id} peerId={listener.id} peerName={listener.nickname} />
+                  </div>
                 </div>
               ))}
             </div>
