@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Loader2, MessageCircle, Eye, EyeOff } from 'lucide-react';
-import { supabase, isSupabaseConfigured, phoneToAuthEmail, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured, phoneToE164, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
 
 export default function LoginPage() {
@@ -50,7 +50,7 @@ export default function LoginPage() {
     try {
     const password = await pinToPassword(phone, pin);
     const { error: authError } = await supabase.auth.signInWithPassword({
-      email: phoneToAuthEmail(phone),
+      phone: phoneToE164(phone),
       password,
     });
 
