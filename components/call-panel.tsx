@@ -31,6 +31,7 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [active, setActive] = useState(false);
+  const [soundNeedsTap, setSoundNeedsTap] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -213,11 +214,19 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
         if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteStreamRef.current;
         stream.getTracks().forEach(track => pc.addTrack(track, stream));
         pc.ontrack = event => {
-          event.streams[0]?.getTracks().forEach(track => {
-            if (!remoteStreamRef.current?.getTracks().some(t => t.id === track.id)) {
-              remoteStreamRef.current?.addTrack(track);
-            }
-          });
+          const remote = remoteStreamRef.current;
+          if (!remote) return;
+          if (!remote.getTracks().some(track => track.id === event.track.id)) {
+            remote.addTrack(event.track);
+          }
+          if (remoteVideoRef.current) {
+            remoteVideoRef.current.srcObject = remote;
+            void remoteVideoRef.current.play().then(() => setSoundNeedsTap(false)).catch(() => setSoundNeedsTap(true));
+          }
+          if (remoteAudioRef.current) {
+            remoteAudioRef.current.srcObject = remote;
+            void remoteAudioRef.current.play().then(() => setSoundNeedsTap(false)).catch(() => setSoundNeedsTap(true));
+          }
         };
         pc.onicecandidate = event => {
           if (event.candidate) {
@@ -303,6 +312,37 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
     };
   }, [callId, active, role, peerId, incoming?.caller_id, mediaType, userId, finish, stopMedia]);
 
+  const enableSound = async () => {
+    const players = [remoteVideoRef.current, remoteAudioRef.current].filter(Boolean) as HTMLMediaElement[];
+    let played = false;
+    for (const player of players) {
+      try {
+        player.muted = false;
+        await player.play();
+        played = true;
+      } catch (error) {
+        console.warn('Remote media playback is still blocked:', error);
+      }
+    }
+    setSoundNeedsTap(!played);
+  };
+
+  const openFullscreen = async (element: HTMLVideoElement | null) => {
+    if (!element) return;
+    try {
+      if (document.fullscreenElement === element) {
+        await document.exitFullscreen();
+      } else if (element.requestFullscreen) {
+        await element.requestFullscreen();
+      } else {
+        const legacy = element as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+        legacy.webkitEnterFullscreen?.();
+      }
+    } catch (error) {
+      console.warn('Fullscreen request failed:', error);
+    }
+  };
+
   const toggleMute = () => {
     const next = !muted;
     localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next; });
@@ -349,8 +389,18 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
         <>
           {mediaType === 'video' && (
             <div className="grid grid-cols-2 gap-2">
-              <video ref={remoteVideoRef} autoPlay playsInline className="w-full aspect-video rounded-lg bg-black object-cover"/>
-              <video ref={localVideoRef} autoPlay muted playsInline className="w-full aspect-video rounded-lg bg-gray-900 object-cover"/>
+              <div className="min-w-0">
+                <p className="mb-1 text-xs text-gray-500">অপর পক্ষ</p>
+                <video ref={remoteVideoRef} autoPlay playsInline
+                  onDoubleClick={event => void openFullscreen(event.currentTarget)}
+                  className="w-full aspect-video rounded-lg bg-black object-cover"/>
+              </div>
+              <div className="min-w-0">
+                <p className="mb-1 text-xs text-gray-500">আপনার ভিডিও</p>
+                <video ref={localVideoRef} autoPlay muted playsInline
+                  onDoubleClick={event => void openFullscreen(event.currentTarget)}
+                  className="w-full aspect-video rounded-lg bg-gray-900 object-cover"/>
+              </div>
             </div>
           )}
           {mediaType === 'audio' && (
@@ -358,6 +408,12 @@ export default function CallPanel({ role, userId, peerId, peerName, peerBusy = f
               <audio ref={remoteAudioRef} autoPlay />
               <video ref={localVideoRef} muted autoPlay playsInline className="hidden"/>
             </>
+          )}
+          {soundNeedsTap && (
+            <button onClick={() => void enableSound()}
+              className="w-full rounded-lg bg-blue-600 text-white py-2 text-sm font-semibold">
+              <Mic size={16} className="inline mr-2"/> শব্দ চালু করুন
+            </button>
           )}
           <div className="flex gap-2">
             <button onClick={toggleMute} className="flex-1 rounded-lg bg-gray-100 py-2 text-sm">
