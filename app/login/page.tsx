@@ -94,7 +94,7 @@ export default function LoginPage() {
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary shadow-lg shadow-primary/30">
             <MessageCircle className="h-8 w-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">অ্যাডমিন প্যানেল</h1>
+          <h1 className="text-2xl font-bold text-foreground">অপূর্নতা অ্যাডমিন</h1>
           <p className="mt-1 text-sm text-muted-foreground">আপনার একাউন্টে লগইন করুন</p>
         </div>
 

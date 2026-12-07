@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kothabolar-v1';
+const CACHE_NAME = 'opurnota-admin-v1';
 const ASSETS = ['/', '/login', '/register', '/icon.svg', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
@@ -12,7 +12,7 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+        Promise.all(keys.filter((k) => k !== CACHE_NAME && /^(kothabolar|opurnota)-/.test(k)).map((k) => caches.delete(k)))
       )
       .then(() => self.clients.claim())
   );

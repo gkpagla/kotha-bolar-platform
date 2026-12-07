@@ -164,7 +164,7 @@ function AdminContent() {
         <div className="max-w-2xl mx-auto flex justify-between items-center">
           <div>
             <h1 className="text-xl font-extrabold text-orange-600 flex items-center gap-2">
-              <ShieldCheck size={22} /> অ্যাডমিন প্যানেল
+              <ShieldCheck size={22} /> অপূর্নতা অ্যাডমিন
             </h1>
             <p className="text-xs text-gray-500">পেমেন্ট, ইউজার ও রিপোর্ট</p>
           </div>
@@ -330,7 +330,7 @@ function AdminContent() {
         </section>
 
         <footer className="text-center pt-2">
-          <p className="text-xs text-gray-400">Kotha Bolar Platform © 2026</p>
+          <p className="text-xs text-gray-400">Opurnota © 2026</p>
         </footer>
       </div>
     </main>

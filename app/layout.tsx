@@ -4,7 +4,8 @@ import { AuthProvider } from '@/lib/auth-context';
 import { ServiceWorkerRegistrar } from '@/components/service-worker-registrar';
 
 export const metadata: Metadata = {
-  title: 'কথা বলার প্ল্যাটফর্ম',
+  title: 'অপূর্নতা অ্যাডমিন',
+  applicationName: 'Opurnota Admin',
   description: 'রিয়েল-টাইম ভয়েস কল মার্কেটপ্লেস',
   manifest: '/manifest.json',
   viewport: {
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'কথা বলার প্ল্যাটফর্ম',
+    title: 'অপূর্নতা অ্যাডমিন',
   },
   other: {
     'mobile-web-app-capable': 'yes',
