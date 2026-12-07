@@ -60,7 +60,7 @@ export default function RegisterPage() {
 
     setError(null);
     if (!isSupabaseConfigured) {
-      setError('Supabase সংযোগ এখনো সেট করা হয়নি। Vercel Environment Variables-এ NEXT_PUBLIC_SUPABASE_URL এবং NEXT_PUBLIC_SUPABASE_ANON_KEY যোগ করুন।');
+      setError('Supabase সংযোগ এখনো সেট করা হয়নি। Hosting Environment Variables-এ NEXT_PUBLIC_SUPABASE_URL এবং NEXT_PUBLIC_SUPABASE_ANON_KEY যোগ করুন।');
       return;
     }
     setSubmitting(true);
@@ -79,7 +79,9 @@ export default function RegisterPage() {
     });
 
     if (authError) {
-      if (authError.message.toLowerCase().includes('already')) {
+      if (authError.code === 'phone_provider_disabled' || authError.message.toLowerCase().includes('phone signups are disabled')) {
+        setError('Supabase-এ Phone provider বন্ধ আছে। Supabase Dashboard → Authentication → Sign In / Providers → Phone চালু করুন।');
+      } else if (authError.message.toLowerCase().includes('already')) {
         setError('এই ফোন নম্বরে একটি একাউন্ট আছে, লগইন করুন');
       } else {
         setError(authError.message || 'রেজিস্ট্রেশন ব্যর্থ হয়েছে।');
