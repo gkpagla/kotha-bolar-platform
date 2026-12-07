@@ -25,3 +25,5 @@ FROM public.profiles
 WHERE role = 'b';
 
 GRANT SELECT ON public.listener_directory TO authenticated;
+
+ALTER VIEW public.listener_directory SET (security_invoker = true);
