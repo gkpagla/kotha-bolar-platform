@@ -117,7 +117,7 @@ function DashboardContent() {
 
     // শুধু Group B প্রোফাইল দেখান
     const { data: profileData, error: profileError } = await supabase
-      .from('profiles')
+      .from('public_listener_profiles')
       .select('id, nickname, avatar_url')
       .eq('role', 'b')
       .in('id', userIds);
