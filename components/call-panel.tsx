@@ -285,6 +285,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     let signalTimer: ReturnType<typeof setInterval> | undefined;
     let meterTimer: ReturnType<typeof setInterval> | undefined;
     let channel: ReturnType<typeof supabase.channel> | undefined;
+    let leaveAgora: (() => void) | undefined;
     const stopped = () => controller.signal.aborted || finishing.current;
 
     async function connect(call: string, peer: string) {
@@ -296,20 +297,34 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           void localVideoRef.current.play().catch(() => undefined);
         }
 
-        const servers = await loadCallIceServers(sessionToken.current, controller.signal);
+        const getProvider = async () => {
+          const response = await fetch('/api/agora', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + sessionToken.current },
+            body: JSON.stringify({ action: 'token', callId: call }),
+            signal: controller.signal,
+          });
+          if (!response.ok) throw new Error('কলের সংযোগ সেটিংস পাওয়া যায়নি।');
+          return response.json() as Promise<{ provider: 'webrtc' } | { provider: 'agora'; appId: string; uid: number; token: string }>;
+        };
+        const provider = await getProvider();
         if (stopped()) return;
-        let pc: RTCPeerConnection;
-        try {
-          pc = new RTCPeerConnection({ iceServers: servers });
-        } catch {
-          pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] });
+        let pc: RTCPeerConnection | undefined;
+        if (provider.provider === 'webrtc') {
+          const servers = await loadCallIceServers(sessionToken.current, controller.signal);
+          if (stopped()) return;
+          try {
+            pc = new RTCPeerConnection({ iceServers: servers });
+          } catch {
+            pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] });
+          }
+          pcRef.current = pc;
+          stream.getTracks().forEach((track) => pc!.addTrack(track, stream));
         }
-        pcRef.current = pc;
         const remote = new MediaStream();
         remoteStreamRef.current = remote;
         if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
         if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
-        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
         const send = async (type: string, payload: object) => {
           const { error } = await supabase.from('call_signals').insert({
@@ -325,6 +340,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         const setupDeadline = Date.now() + 35_000;
         let lostAt: number | null = null;
         let freeEnd: number | null = null;
+        let agoraConnected = false;
         const meter = async () => {
           if (stopped() || checking || stoppedByServer) return;
           const now = Date.now();
@@ -337,7 +353,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           }
           const audioLive = remote.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted);
           const videoLive = mediaType !== 'video' || remote.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted);
-          if (now - heartbeat < 2500 || pc.connectionState !== 'connected' || !audioLive || !videoLive) return;
+          if (now - heartbeat < 2500 || !(pc?.connectionState === 'connected' || agoraConnected) || !audioLive || !videoLive) return;
           checking = true;
           heartbeat = now;
           try {
@@ -354,7 +370,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           }
         };
 
-        pc.ontrack = ({ track }) => {
+        const receiveTrack = (track: MediaStreamTrack) => {
           if (!remote.getTrackById(track.id)) remote.addTrack(track);
           const arrived = () => {
             if (stopped()) return;
@@ -367,6 +383,8 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           track.onunmute = arrived;
           if (!track.muted) arrived();
         };
+        if (pc) {
+        pc.ontrack = ({ track }) => receiveTrack(track);
         pc.onicecandidate = ({ candidate }) => {
           if (!candidate || stopped()) return;
           const write = () => send('ice', candidate.toJSON());
@@ -376,15 +394,16 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         };
         pc.onconnectionstatechange = () => {
           if (stopped()) return;
-          if (pc.connectionState === 'connected') {
+          if (pc?.connectionState === 'connected') {
             lostAt = null;
             setStatus('অডিও ও ভিডিও সংযোগ যাচাই হচ্ছে…');
             void meter();
-          } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+          } else if (pc?.connectionState === 'failed' || pc?.connectionState === 'disconnected') {
             lostAt ??= Date.now();
             setStatus('সংযোগ পুনরুদ্ধারের চেষ্টা হচ্ছে…');
           }
         };
+        }
         meterTimer = setInterval(() => void meter(), 800);
 
         type Signal = { id: string; signal_type: string; payload: unknown };
@@ -395,6 +414,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         let answer: RTCSessionDescriptionInit | undefined;
         let offerSent = false;
         const flushIce = async () => {
+          if (!pc) return;
           for (const candidate of candidates.splice(0)) {
             await pc.addIceCandidate(candidate).catch(() => undefined);
           }
@@ -406,6 +426,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
             await finish(false, 'অপর পক্ষ কল শেষ করেছেন।');
             return;
           }
+          if (!pc) return;
           if (row.signal_type === 'offer' && role === 'listener') {
             if (!answer) {
               if (!pc.remoteDescription) await pc.setRemoteDescription(row.payload as RTCSessionDescriptionInit);
@@ -449,7 +470,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
               setFreeRemaining(Math.max(0, Math.ceil((freeEnd - Date.now()) / 1000)));
             }
             for (const row of signals.data ?? []) enqueue(row);
-            if (role === 'caller' && !offerSent) {
+            if (pc && role === 'caller' && !offerSent) {
               if (!pc.localDescription) await pc.setLocalDescription(await pc.createOffer());
               if (!stopped() && pc.localDescription) {
                 await send('offer', pc.localDescription.toJSON());
@@ -477,6 +498,50 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           .subscribe((state) => { if (state === 'SUBSCRIBED') void pull(); });
         signalTimer = setInterval(() => void pull(), 1800);
         void pull();
+        if (provider.provider === 'agora') {
+          const { default: AgoraRTC } = await import('agora-rtc-sdk-ng');
+          if (stopped()) return;
+          const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
+          const tracks = stream.getTracks().map((track) => track.kind === 'audio'
+            ? AgoraRTC.createCustomAudioTrack({ mediaStreamTrack: track })
+            : AgoraRTC.createCustomVideoTrack({ mediaStreamTrack: track }));
+          leaveAgora = () => {
+            client.removeAllListeners();
+            tracks.forEach((track) => track.close());
+            void client.leave().catch(() => undefined);
+          };
+          client.on('connection-state-change', (state, previous) => {
+            agoraConnected = state === 'CONNECTED';
+            if (agoraConnected) lostAt = null;
+            else if (previous === 'CONNECTED') lostAt ??= Date.now();
+          });
+          client.on('user-published', async (user, kind) => {
+            if (kind !== 'audio' && kind !== 'video') return;
+            if (user.uid !== (provider.uid === 1 ? 2 : 1) || stopped()) return;
+            try {
+              await client.subscribe(user, kind);
+              const track = (kind === 'audio' ? user.audioTrack : user.videoTrack)?.getMediaStreamTrack();
+              if (track && !stopped()) {
+                remote.getTracks().filter((existing) => existing.kind === kind).forEach((existing) => remote.removeTrack(existing));
+                receiveTrack(track);
+              }
+            } catch {
+              if (!stopped()) setStatus('অপর পক্ষের মিডিয়া পাওয়া যায়নি।');
+            }
+          });
+          client.on('user-unpublished', (_user, kind) => {
+            remote.getTracks().filter((track) => track.kind === kind).forEach((track) => remote.removeTrack(track));
+            if (kind === 'video') setRemoteVideoReady(false);
+          });
+          client.on('token-privilege-will-expire', () => {
+            void getProvider().then((next) => {
+              if (next.provider === 'agora' && !stopped()) return client.renewToken(next.token);
+            }).catch(() => undefined);
+          });
+          await client.join(provider.appId, call, provider.token, provider.uid);
+          if (stopped()) { leaveAgora(); return; }
+          await client.publish(tracks);
+        }
       } catch (error) {
         if (!stopped()) void finish(true, error instanceof Error ? error.message : 'কল সংযুক্ত হয়নি।');
       }
@@ -488,6 +553,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
       if (signalTimer !== undefined) clearInterval(signalTimer);
       if (meterTimer !== undefined) clearInterval(meterTimer);
       if (channel) void supabase.removeChannel(channel);
+      leaveAgora?.();
       stopMedia();
     };
   }, [callId, active, role, peerId, mediaType, userId, finish, stopMedia, playRemoteSound]);
