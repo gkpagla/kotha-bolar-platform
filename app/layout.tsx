@@ -33,14 +33,16 @@ export default function RootLayout({
   return (
     <html lang="bn">
       <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
           rel="stylesheet"
         />
       </head>
       <body
         className="bg-background text-foreground antialiased"
-        style={{ fontFamily: "'Noto Sans Bengali', sans-serif" }}
+        style={{ fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', sans-serif" }}
       >
         <AuthProvider><PermissionSetup />{children}</AuthProvider>
         <ServiceWorkerRegistrar />

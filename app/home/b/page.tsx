@@ -190,14 +190,19 @@ function ListenerDashboard() {
   };
 
   return (
-    <main className="min-h-screen bg-[#f7f7fb] text-gray-900 pb-10">
-      <header className="bg-white border-b px-5 py-4">
+    <main className="serene-app min-h-screen pb-28 text-slate-800">
+      <header className="app-top-header border-b px-4 py-3">
         <div className="max-w-lg mx-auto flex justify-between items-center">
-          <div>
-            <h1 className="text-xl font-extrabold text-violet-600">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-gradient-to-br from-teal-500 via-emerald-500 to-cyan-600 text-white shadow-md shadow-teal-500/25">
+              <Headphones size={20} />
+            </div>
+            <div>
+            <h1 className="text-xl font-extrabold text-teal-900">
               অপূর্নতা
             </h1>
             <p className="text-xs text-gray-500">Listener Dashboard</p>
+            </div>
           </div>
 
           <button
@@ -222,7 +227,7 @@ function ListenerDashboard() {
         </section>
 
         {/* Wallet */}
-        <section className="grid grid-cols-[0.95fr_1.05fr] items-stretch gap-3 rounded-3xl bg-gradient-to-br from-violet-600 to-indigo-700 p-4 text-white shadow-lg sm:p-6">
+        <section className="grid grid-cols-[0.95fr_1.05fr] items-stretch gap-3 rounded-[30px] border border-teal-300/20 bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-4 text-white shadow-[0_24px_48px_-12px_rgba(6,44,48,0.3)] sm:p-6">
           <div className="min-w-0">
             <div className="flex items-center justify-between gap-1">
               <span className="inline-flex min-w-0 items-center gap-2 text-xs font-medium leading-tight">
@@ -246,10 +251,10 @@ function ListenerDashboard() {
                 <h3 className="text-sm font-bold leading-tight">শ্রোতার অবস্থা</h3>
                 <p className="mt-1 text-[10px] leading-tight text-gray-500">অনলাইন হয়ে কলের অপেক্ষায় থাকুন</p>
               </div>
-              <CircleDot size={19} className={`shrink-0 ${isBusy ? 'text-orange-500' : isOnline ? 'text-green-500' : 'text-gray-400'}`} />
+              <CircleDot size={19} className={`shrink-0 ${isBusy ? 'text-amber-500' : isOnline ? 'text-emerald-500' : 'text-gray-400'}`} />
             </div>
             <p className={`mt-3 text-xs font-bold leading-snug ${
-              isBusy ? 'text-orange-600' : isOnline ? 'text-green-600' : 'text-gray-500'
+              isBusy ? 'text-amber-700' : isOnline ? 'text-emerald-700' : 'text-gray-500'
             }`}>
               {statusLoading ? 'লোড হচ্ছে...' :
                 isBusy ? 'Busy – কলে আছেন' :
@@ -266,9 +271,9 @@ function ListenerDashboard() {
         </section>
 
         {/* Incoming calls */}
-        <section className="rounded-2xl border border-gray-100 bg-white p-5">
+        <section className="rounded-[26px] border border-teal-100 bg-white/95 p-5 shadow-[0_8px_30px_rgba(13,148,136,0.06)] backdrop-blur-md">
           <div className="flex items-center gap-3">
-            <PhoneIncoming className="text-violet-600" size={25} />
+            <PhoneIncoming className="text-teal-700" size={25} />
             <div>
               <h3 className="text-sm font-bold">নতুন কল</h3>
               <p className="mt-1 text-xs text-gray-500">কলটি গ্রহণ করে কথা বলুন—সময় অনুযায়ী আয় জমবে।</p>
@@ -278,8 +283,8 @@ function ListenerDashboard() {
         </section>
 
         {/* Earning rate */}
-        <section className="bg-white rounded-2xl p-4 border border-violet-100 flex items-center gap-4">
-          <div className="bg-violet-50 p-3 rounded-xl text-violet-600">
+        <section className="bg-white/95 rounded-[26px] p-4 border border-teal-100 flex items-center gap-4 shadow-[0_8px_30px_rgba(13,148,136,0.06)]">
+          <div className="bg-teal-50 p-3 rounded-xl text-teal-700">
             <TrendingUp size={26} />
           </div>
           <div>
@@ -295,28 +300,28 @@ function ListenerDashboard() {
 
         {/* Menu */}
         <section className="grid grid-cols-2 gap-3">
-          <div className="bg-white rounded-2xl p-4 border border-gray-100">
-            <Wallet className="text-violet-600 mb-3" size={25} />
+          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+            <Wallet className="text-teal-700 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার Wallet</h3>
             <p className="text-xs text-gray-500 mt-1">টাকা ও ব্যালেন্স</p>
           </div>
 
-          <Link href="/wallet#earnings" className="bg-white rounded-2xl p-4 border border-gray-100">
-            <History className="text-violet-600 mb-3" size={25} />
+          <Link href="/wallet#earnings" className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+            <History className="text-teal-700 mb-3" size={25} />
             <h3 className="font-bold text-sm">আয়ের ইতিহাস</h3>
             <p className="text-xs text-gray-500 mt-1">কলের সময় ও জমা টাকা</p>
           </Link>
 
-          <div className="bg-white rounded-2xl p-4 border border-gray-100">
-            <User className="text-violet-600 mb-3" size={25} />
+          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+            <User className="text-teal-700 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার প্রোফাইল</h3>
             <p className="text-xs text-gray-500 mt-1">
               ফোন নম্বর গোপন রাখা হয়েছে
             </p>
           </div>
 
-          <div className="bg-white rounded-2xl p-4 border border-gray-100">
-            <ShieldCheck className="text-violet-600 mb-3" size={25} />
+          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+            <ShieldCheck className="text-teal-700 mb-3" size={25} />
             <h3 className="font-bold text-sm">নিরাপত্তা</h3>
             <p className="text-xs text-gray-500 mt-1">নিরাপদ যোগাযোগ</p>
           </div>

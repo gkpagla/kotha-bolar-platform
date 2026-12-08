@@ -87,7 +87,7 @@ export default function SupportChat({ userId, topic = 'message', admin = false }
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+    <div className="overflow-hidden rounded-[24px] border border-teal-100 bg-gradient-to-b from-[#F2FAFA] to-[#EDF7F6] shadow-sm">
       <div ref={history} role="log" aria-label="চ্যাট মেসেজ" className="h-[min(48dvh,25rem)] space-y-2 overflow-y-auto px-3 py-4 sm:px-4">
         {loading && <p className="text-sm text-slate-600">চ্যাট লোড হচ্ছে…</p>}
         {!loading && messages.length === 0 && <p className="text-sm text-slate-600">এখান থেকে মেসেজ পাঠান।</p>}
@@ -95,10 +95,10 @@ export default function SupportChat({ userId, topic = 'message', admin = false }
           const mine = user?.id === message.sender_id;
           return (
             <div key={message.id} className={`flex ${mine ? 'justify-end' : ''}`}>
-              <div className={`max-w-[90%] rounded-2xl px-3 py-2 text-sm ${mine ? 'bg-indigo-700 text-white' : 'border border-slate-200 bg-white text-slate-900'}`}>
+              <div className={`max-w-[90%] rounded-2xl px-3 py-2 text-sm ${mine ? 'bg-gradient-to-br from-teal-700 to-emerald-700 text-white shadow-sm' : 'border border-teal-100 bg-white text-slate-900 shadow-sm'}`}>
                 {message.kind !== 'message' && <p className="mb-1 text-xs font-bold">{titles[message.kind]}</p>}
                 <p className="whitespace-pre-wrap break-words">{message.body}</p>
-                <p className={`mt-1 text-xs ${mine ? 'text-indigo-100' : 'text-slate-500'}`}>{time.format(new Date(message.created_at))}</p>
+                <p className={`mt-1 text-xs ${mine ? 'text-teal-100' : 'text-slate-500'}`}>{time.format(new Date(message.created_at))}</p>
               </div>
             </div>
           );
@@ -106,12 +106,12 @@ export default function SupportChat({ userId, topic = 'message', admin = false }
       </div>
       {error && <p role="alert" className="px-3 py-2 text-sm text-rose-800">{error}</p>}
       {blocked && !admin ? <p className="border-t bg-white p-3 text-sm text-slate-700">এই অ্যাকাউন্ট থেকে মেসেজ পাঠানো বন্ধ আছে।</p>
-        : <form className="flex gap-2 border-t border-slate-200 bg-white p-3" onSubmit={send}>
+        : <form className="flex gap-2 border-t border-teal-100 bg-white/95 p-3" onSubmit={send}>
           <input aria-label="মেসেজ" placeholder={topic === 'report' ? 'রিপোর্টের বিবরণ লিখুন' : 'মেসেজ লিখুন'}
             value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={1000}
-            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            className="min-w-0 flex-1 rounded-xl border border-teal-100 px-3 py-2 text-sm" />
           <button type="submit" disabled={!user || sending || !draft.trim()} aria-label="মেসেজ পাঠান"
-            className="rounded-lg bg-indigo-700 px-3 text-white disabled:opacity-40"><Send size={18} /></button>
+            className="rounded-xl bg-teal-700 px-3 text-white shadow-sm disabled:opacity-40"><Send size={18} /></button>
         </form>}
     </div>
   );
@@ -128,7 +128,7 @@ export function SupportPopup({ userId, topic, onClose, notice }: {
   }, []);
   return (
     <dialog ref={node} aria-labelledby="support-popup-title" onCancel={(event) => { event.preventDefault(); onClose(); }}
-      className="m-auto max-h-[95dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl backdrop:bg-slate-950/50">
+      className="m-auto max-h-[95dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-auto rounded-[26px] border border-teal-100 bg-white/95 p-3 shadow-2xl backdrop:bg-[#062C30]/50 backdrop:backdrop-blur-sm">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 id="support-popup-title" className="text-lg font-bold">লাইভ চ্যাট</h2>
         <button type="button" onClick={onClose} aria-label="চ্যাট বন্ধ করুন" className="rounded-lg border p-2"><X size={18} /></button>

@@ -137,16 +137,21 @@ function DashboardContent() {
   const remaining = Math.max(0, 60 - freeUsed);
 
   return (
-    <main className="min-h-screen bg-[#f7f7fb] text-gray-900 pb-10">
-      <header className="bg-white border-b border-gray-100 px-5 py-4">
+    <main className="serene-app min-h-screen pb-28 text-slate-800">
+      <header className="app-top-header border-b px-4 py-3">
         <div className="max-w-lg mx-auto flex justify-between items-center">
-          <div>
-            <h1 className="text-xl font-extrabold text-orange-600">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-gradient-to-br from-teal-500 via-emerald-500 to-cyan-600 text-white shadow-md shadow-teal-500/25">
+              <Headphones size={20} />
+            </div>
+            <div>
+            <h1 className="text-xl font-extrabold text-teal-900">
               অপূর্নতা
             </h1>
             <p className="text-xs text-gray-500">
               আপনার কথা, আপনার পছন্দ
             </p>
+            </div>
           </div>
 
           <button onClick={handleLogout}
@@ -168,7 +173,7 @@ function DashboardContent() {
           </p>
         </section>
 
-        <section className="rounded-3xl p-6 text-white bg-gradient-to-br from-orange-500 to-rose-600 shadow-lg">
+        <section className="rounded-[30px] border border-teal-300/20 p-6 text-white bg-gradient-to-br from-[#0b6866] via-[#0b7f79] to-[#13a99b] shadow-[0_24px_48px_-12px_rgba(6,44,48,0.28)]">
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2">
               <Banknote size={22} />
@@ -200,10 +205,10 @@ function DashboardContent() {
           </p>
         </section>
 
-        <section className="bg-white rounded-2xl p-5 border border-orange-100">
+        <section className="bg-white/95 backdrop-blur-md rounded-[26px] p-5 border border-teal-100 shadow-[0_8px_30px_rgba(13,148,136,0.06)]">
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2">
-              <div className="bg-orange-50 p-3 rounded-xl text-orange-600">
+              <div className="bg-teal-50 p-3 rounded-xl text-teal-700">
                 <Gift size={25} />
               </div>
               <div>
@@ -213,13 +218,13 @@ function DashboardContent() {
                 </p>
               </div>
             </div>
-            <Clock className="text-orange-500" size={22} />
+            <Clock className="text-teal-600" size={22} />
           </div>
 
           <div className="mt-5 flex justify-between items-end">
             <div>
               <p className="text-xs text-gray-500">অবশিষ্ট ফ্রি সময়</p>
-              <h2 className="text-3xl font-extrabold text-orange-600 mt-1">
+              <h2 className="text-3xl font-extrabold text-teal-700 mt-1">
                 {freeLoading ? '...' : `${remaining}s`}
               </h2>
             </div>
@@ -229,7 +234,7 @@ function DashboardContent() {
           </div>
 
           <div className="w-full h-2 bg-gray-100 rounded-full mt-4 overflow-hidden">
-            <div className="h-full bg-orange-500 rounded-full transition-all"
+            <div className="h-full bg-gradient-to-r from-teal-500 to-emerald-400 rounded-full transition-all"
               style={{ width: `${Math.min(100, (freeUsed / 60) * 100)}%` }} />
           </div>
 
@@ -239,10 +244,10 @@ function DashboardContent() {
         </section>
 
         {/* ONLINE LISTENERS */}
-        <section className="bg-white rounded-2xl p-5 border border-gray-100">
+        <section className="bg-white/95 backdrop-blur-md rounded-[26px] p-5 border border-teal-100 shadow-[0_8px_30px_rgba(13,148,136,0.06)]">
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-3">
-              <div className="bg-orange-50 p-3 rounded-xl text-orange-600">
+              <div className="bg-teal-50 p-3 rounded-xl text-teal-700">
                 <Headphones size={26} />
               </div>
               <div>
@@ -255,7 +260,7 @@ function DashboardContent() {
 
             <button onClick={loadListeners}
               disabled={listenerLoading}
-              className="p-2 rounded-xl bg-orange-50 text-orange-600"
+              className="p-2 rounded-xl bg-teal-50 text-teal-700"
               aria-label="Refresh listeners">
               <RefreshCw size={19}
                 className={listenerLoading ? 'animate-spin' : ''} />
@@ -288,14 +293,14 @@ function DashboardContent() {
                 <div key={listener.id}
                   className="flex items-center justify-between border border-gray-100 rounded-xl p-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-full bg-orange-100 flex items-center justify-center text-orange-600 font-bold">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-400 flex items-center justify-center text-white font-bold shadow-sm">
                       {listener.nickname?.charAt(0) || 'L'}
                     </div>
                     <div>
                       <p className="font-bold text-sm">
                         {listener.nickname || 'Listener'}
                       </p>
-                      <p className={`text-xs flex items-center gap-1 mt-1 ${listener.is_busy ? 'text-orange-600' : 'text-green-600'}`}>
+                      <p className={`text-xs flex items-center gap-1 mt-1 ${listener.is_busy ? 'text-amber-600' : 'text-emerald-700'}`}>
                         <Circle size={8} fill="currentColor" />
                         {listener.is_busy ? 'Busy' : 'Online'}
                       </p>
@@ -310,28 +315,28 @@ function DashboardContent() {
         </section>
 
         <section className="grid grid-cols-2 gap-3">
-          <div className="bg-white rounded-2xl p-4 border border-gray-100">
-            <Wallet className="text-orange-500 mb-3" size={25} />
+          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+            <Wallet className="text-teal-700 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার Wallet</h3>
             <p className="text-xs text-gray-500 mt-1">টাকা ও লেনদেন</p>
           </div>
 
-          <div className="bg-white rounded-2xl p-4 border border-gray-100">
-            <History className="text-orange-500 mb-3" size={25} />
+          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+            <History className="text-teal-700 mb-3" size={25} />
             <h3 className="font-bold text-sm">কল হিস্ট্রি</h3>
             <p className="text-xs text-gray-500 mt-1">পূর্বের কলের তথ্য</p>
           </div>
 
-          <div className="bg-white rounded-2xl p-4 border border-gray-100">
-            <User className="text-orange-500 mb-3" size={25} />
+          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+            <User className="text-teal-700 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার প্রোফাইল</h3>
             <p className="text-xs text-gray-500 mt-1">
               ফোন নম্বর গোপন রাখা হয়েছে
             </p>
           </div>
 
-          <div className="bg-white rounded-2xl p-4 border border-gray-100">
-            <ShieldCheck className="text-orange-500 mb-3" size={25} />
+          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+            <ShieldCheck className="text-teal-700 mb-3" size={25} />
             <h3 className="font-bold text-sm">নিরাপত্তা</h3>
             <p className="text-xs text-gray-500 mt-1">নিরাপদ যোগাযোগ</p>
           </div>

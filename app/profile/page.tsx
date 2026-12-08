@@ -57,10 +57,10 @@ function ProfileContent() {
   };
 
   return (
-    <main className="min-h-screen bg-[#f7f7fb] text-gray-900 pb-24">
-      <header className="bg-white border-b border-gray-100 px-5 py-4">
+    <main className="serene-app min-h-screen text-slate-800 pb-28">
+      <header className="app-top-header border-b px-5 py-4">
         <div className="max-w-lg mx-auto">
-          <h1 className="text-xl font-extrabold text-orange-600">প্রোফাইল</h1>
+          <h1 className="text-xl font-extrabold text-teal-800">প্রোফাইল</h1>
           <p className="text-xs text-gray-500">আপনার তথ্য ও সেটিংস</p>
         </div>
       </header>
@@ -68,7 +68,7 @@ function ProfileContent() {
       <div className="max-w-lg mx-auto px-5 pt-6 space-y-5">
         {/* Avatar + name */}
         <section className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-full bg-orange-100 flex items-center justify-center text-orange-600 text-2xl font-extrabold">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-400 flex items-center justify-center text-white text-2xl font-extrabold shadow-sm">
             {profile?.nickname?.charAt(0)?.toUpperCase() || <User size={28} />}
           </div>
           <div>
@@ -85,7 +85,7 @@ function ProfileContent() {
         </section>
 
         {/* Edit form */}
-        <section className="bg-white rounded-2xl p-5 border border-gray-100 space-y-4">
+        <section className="bg-white/95 rounded-[26px] p-5 border border-teal-100 space-y-4 shadow-sm backdrop-blur-md">
           <div>
             <label htmlFor="nickname" className="text-sm font-medium flex items-center gap-2">
               <FileText size={15} /> ডাকনাম
@@ -121,7 +121,7 @@ function ProfileContent() {
           <button
             onClick={() => void handleSave()}
             disabled={saving}
-            className="w-full rounded-xl bg-orange-500 text-white py-3 text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2"
+            className="w-full rounded-xl bg-teal-700 text-white py-3 text-sm font-bold shadow-sm shadow-teal-900/15 disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
             সংরক্ষণ করুন
@@ -129,16 +129,16 @@ function ProfileContent() {
         </section>
 
         {/* Info */}
-        <section className="bg-white rounded-2xl p-5 border border-gray-100 space-y-3">
+        <section className="bg-white/95 rounded-[26px] p-5 border border-teal-100 space-y-3 shadow-sm">
           <div className="flex items-center gap-3">
-            <Phone size={18} className="text-orange-600" />
+            <Phone size={18} className="text-teal-700" />
             <div>
               <p className="text-sm font-medium">ফোন নম্বর</p>
               <p className="text-xs text-gray-500">গোপন রাখা হয়েছে — অন্য কেউ দেখতে পাবে না</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <ShieldCheck size={18} className="text-orange-600" />
+            <ShieldCheck size={18} className="text-teal-700" />
             <div>
               <p className="text-sm font-medium">নিরাপদ যোগাযোগ</p>
               <p className="text-xs text-gray-500">আপনার কল এনক্রিপ্টেড চ্যানেলে হয়</p>

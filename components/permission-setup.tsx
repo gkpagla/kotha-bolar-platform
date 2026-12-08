@@ -91,7 +91,7 @@ export default function PermissionSetup() {
   if (!showPush && !showLocation && !message) return null;
   return <aside className="mx-auto max-w-lg space-y-2 px-4 pt-3">
     {showPush && <div className="fixed inset-0 z-[85] grid place-items-center bg-black/60 p-4">
-      <section role="dialog" aria-modal="true" aria-labelledby="push-reminder-title" className="w-full max-w-sm rounded-2xl bg-white p-5 text-slate-900">
+      <section role="dialog" aria-modal="true" aria-labelledby="push-reminder-title" className="w-full max-w-sm rounded-[26px] border border-teal-100 bg-white/95 p-5 text-slate-900 shadow-[0_18px_48px_rgba(6,44,48,0.18)] backdrop-blur-xl">
         <h2 id="push-reminder-title" className="text-lg font-bold">নোটিফিকেশন চালু করুন</h2>
         <p className="mt-2 text-sm">{role === 'b'
           ? 'পেজ বন্ধ থাকলেও কলের খবর পান, দ্রুত কল ধরুন এবং আয়ের সুযোগ বাড়ান।'
@@ -103,15 +103,15 @@ export default function PermissionSetup() {
         {pushFailed && permission !== 'denied' && <p role="status" className="mt-2 text-sm text-rose-800">সেটআপ সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।</p>}
         <div className="mt-4 flex justify-end gap-3">
           <button type="button" disabled={pushBusy} className="min-h-11 px-3" onClick={() => setDismissed(true)}>পরে</button>
-          <button type="button" disabled={pushBusy} className="min-h-11 rounded-lg bg-indigo-700 px-3 font-bold text-white disabled:opacity-50"
+          <button type="button" disabled={pushBusy} className="min-h-11 rounded-xl bg-teal-700 px-3 font-bold text-white disabled:opacity-50"
             onClick={() => void enablePush()}>{pushBusy ? 'অপেক্ষা করুন…' : permission === 'denied' ? 'আবার যাচাই করুন' : 'চালু করুন'}</button>
         </div>
       </section>
     </div>}
-    {showLocation && <section className="rounded-xl border bg-white p-3 text-sm">
+    {showLocation && <section className="rounded-2xl border border-teal-100 bg-white/95 p-3 text-sm shadow-sm">
       <p>কাজের এলাকা অ্যাডমিনকে জানাতে আনুমানিক লোকেশন শেয়ার করতে পারেন। এটি প্রায় ১ কিমি পর্যন্ত গোল করা হবে এবং শুধু অ্যাডমিন দেখবেন। অনুমতি ঐচ্ছিক; না দিলেও সব ফিচার ব্যবহার করতে পারবেন।</p>
       <div className="mt-2 flex gap-3">
-        <button disabled={locationBusy} className="font-bold text-indigo-700 disabled:opacity-50" onClick={shareLocation}>{locationBusy ? 'অপেক্ষা করুন…' : 'লোকেশন শেয়ার করুন'}</button>
+        <button disabled={locationBusy} className="font-bold text-teal-700 disabled:opacity-50" onClick={shareLocation}>{locationBusy ? 'অপেক্ষা করুন…' : 'লোকেশন শেয়ার করুন'}</button>
         <button onClick={() => setDismissedLocation(true)}>এড়িয়ে যান</button>
       </div>
     </section>}

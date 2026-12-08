@@ -613,11 +613,11 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     return (
       <div className="mt-2 flex flex-wrap gap-2">
         <button onClick={() => void startCall('audio')} disabled={busy || !rates.audio}
-          className="flex-1 rounded-lg bg-orange-50 text-orange-700 px-3 py-2 text-xs font-bold disabled:opacity-50">
+          className="flex-1 rounded-xl border border-teal-100 bg-teal-50 text-teal-800 px-3 py-2 text-xs font-bold disabled:opacity-50">
           <span className="inline-flex items-center gap-1"><Phone size={14}/> ভয়েস কল{rates.audio ? ' · ' + taka(rates.audio) + '/মিনিট' : ''}</span>
         </button>
         <button onClick={() => void startCall('video')} disabled={busy || !rates.video}
-          className="flex-1 rounded-lg bg-rose-50 text-rose-700 px-3 py-2 text-xs font-bold disabled:opacity-50">
+          className="flex-1 rounded-xl border border-cyan-100 bg-cyan-50 text-cyan-800 px-3 py-2 text-xs font-bold disabled:opacity-50">
           <span className="inline-flex items-center gap-1"><Video size={14}/> ভিডিও কল{rates.video ? ' · ' + taka(rates.video) + '/মিনিট' : ''}</span>
         </button>
         {status && <span className="w-full text-sm" role="status">{status}</span>}
@@ -629,7 +629,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   if (active && typeof document !== 'undefined') {
     return createPortal(
       <section aria-label={mediaType === 'video' ? 'ভিডিও কল' : 'ভয়েস কল'}
-        className="fixed inset-0 z-[80] flex h-[100dvh] flex-col overflow-hidden bg-slate-950 text-white">
+        className="fixed inset-0 z-[80] flex h-[100dvh] flex-col overflow-hidden bg-[#062C30] text-white">
         <header className="z-10 px-5 pb-3 pt-[max(1.25rem,env(safe-area-inset-top))]">
           <h1 className="text-lg font-bold">{mediaType === 'video' ? 'ভিডিও কল' : 'ভয়েস কল'}</h1>
           <p role="status" className="mt-1 text-sm text-slate-300">{status}</p>
@@ -646,7 +646,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
             <video ref={remoteVideoRef} autoPlay muted playsInline aria-label="অপর পক্ষের ভিডিও"
               className={`absolute inset-0 h-full w-full object-contain ${remoteVideoReady ? 'visible' : 'invisible'}`} />
             <video ref={localVideoRef} autoPlay muted playsInline aria-label="নিজের ভিডিও"
-              className="absolute right-4 top-2 z-10 aspect-[3/4] w-24 rounded-xl bg-slate-900 object-cover shadow-lg sm:w-36" />
+              className="absolute right-4 top-2 z-10 aspect-[3/4] w-24 rounded-2xl bg-[#0D4A4E] object-cover shadow-lg sm:w-36" />
           </>}
           {(mediaType === 'audio' || !remoteVideoReady) && (
             <div className="grid h-full place-items-center">
@@ -654,12 +654,12 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
             </div>
           )}
         </div>
-        <footer className="z-10 flex flex-wrap items-center justify-center gap-3 bg-slate-900 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <footer className="z-10 flex flex-wrap items-center justify-center gap-3 bg-[#093A3E] px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           {soundBlocked && <button type="button" onClick={() => void playRemoteSound()} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-slate-900"><Volume2 size={18} /> শব্দ চালু করুন</button>}
-          <button type="button" onClick={toggleMute} aria-pressed={muted} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-slate-800 px-4 text-sm font-bold">
+          <button type="button" onClick={toggleMute} aria-pressed={muted} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-900 px-4 text-sm font-bold">
             {muted ? <MicOff size={18}/> : <Mic size={18}/>} {muted ? 'মাইক চালু' : 'মিউট'}
           </button>
-          {mediaType === 'video' && <button type="button" onClick={toggleCamera} aria-pressed={cameraOff} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-slate-800 px-4 text-sm font-bold">
+          {mediaType === 'video' && <button type="button" onClick={toggleCamera} aria-pressed={cameraOff} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-900 px-4 text-sm font-bold">
             {cameraOff ? <VideoOff size={18}/> : <Video size={18}/>} {cameraOff ? 'ক্যামেরা চালু' : 'ক্যামেরা বন্ধ'}
           </button>}
           <button type="button" onClick={() => void finish(true)} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-red-700 px-4 text-sm font-bold">
@@ -671,9 +671,9 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   }
 
   return (
-    <section className="mt-3 space-y-3 rounded-xl border bg-white p-3">
+    <section className="mt-3 space-y-3 rounded-2xl border border-teal-100 bg-teal-50/40 p-3">
       {incoming && role === 'listener' && !callId && typeof document !== 'undefined' && createPortal(
-        <div role="dialog" aria-modal="true" aria-labelledby="incoming-call-title" className="fixed inset-0 z-[90] grid place-items-center bg-slate-950 p-6 text-white">
+        <div role="dialog" aria-modal="true" aria-labelledby="incoming-call-title" className="fixed inset-0 z-[90] grid place-items-center bg-[#062C30] p-6 text-white">
           <div className="w-full max-w-sm text-center">
             {incoming.media === 'video' ? <Video className="mx-auto mb-6 h-14 w-14" /> : <Phone className="mx-auto mb-6 h-14 w-14" />}
             <h2 id="incoming-call-title" className="text-3xl font-bold">নতুন {incoming.media === 'video' ? 'ভিডিও' : 'ভয়েস'} কল</h2>
@@ -687,7 +687,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
       )}
       <p role="status" className="text-sm font-medium">{status || 'নতুন কলের অপেক্ষায়'}</p>
       {!active && requestId && (
-        <button onClick={() => void finish(false)} className="w-full rounded-lg bg-gray-100 py-2 text-sm">রিকোয়েস্ট বাতিল</button>
+        <button onClick={() => void finish(false)} className="w-full rounded-xl bg-teal-50 py-2 text-sm font-semibold text-teal-900">রিকোয়েস্ট বাতিল</button>
       )}
     </section>
   );

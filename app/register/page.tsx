@@ -102,7 +102,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-white px-4 py-8">
+    <main className="serene-app flex min-h-screen flex-col items-center justify-center px-4 py-8">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-bold text-foreground">নতুন একাউন্ট</h1>
@@ -111,7 +111,7 @@ export default function RegisterPage() {
           </p>
         </div>
 
-        <Card className="border-none shadow-md shadow-black/5">
+        <Card className="rounded-[26px] border border-teal-100 bg-white/95 shadow-[0_18px_48px_rgba(13,148,136,0.10)] backdrop-blur-md">
           <CardHeader className="pb-2">
             <p className="text-base font-semibold">রেজিস্ট্রেশন</p>
           </CardHeader>

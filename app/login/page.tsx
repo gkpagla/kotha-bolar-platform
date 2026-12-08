@@ -79,14 +79,14 @@ export default function LoginPage() {
 
   if (authLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white">
+      <div className="serene-app flex min-h-screen items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-white px-4">
+    <main className="serene-app flex min-h-screen flex-col items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary shadow-lg shadow-primary/30">
@@ -96,7 +96,7 @@ export default function LoginPage() {
           <p className="mt-1 text-sm text-muted-foreground">আপনার একাউন্টে লগইন করুন</p>
         </div>
 
-        <Card className="border-none shadow-md shadow-black/5">
+        <Card className="rounded-[26px] border border-teal-100 bg-white/95 shadow-[0_18px_48px_rgba(13,148,136,0.10)] backdrop-blur-md">
           <CardHeader className="pb-2">
             <p className="text-base font-semibold">লগইন</p>
           </CardHeader>
