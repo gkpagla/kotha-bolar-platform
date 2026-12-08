@@ -18,6 +18,7 @@ export const isSupabaseConfigured =
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,
+    experimental: { passkey: true },
     autoRefreshToken: true,
     detectSessionInUrl: true,
   },
@@ -43,3 +44,44 @@ export async function pinToPassword(phone: string, pin: string): Promise<string>
 
 export const PHONE_REGEX = /^01\d{9}$/;
 export const PIN_REGEX = /^\d{6}$/;
+
+/** Verify the current PIN without replacing the browser's signed-in session. */
+export async function changeAccountPin(email: string, current: string, next: string) {
+  const phone = email.split('@')[0];
+  if (!PHONE_REGEX.test(phone) || phoneToEmail(phone) !== email ||
+      !PIN_REGEX.test(current) || !PIN_REGEX.test(next) || current === next) {
+    return 'বর্তমান ও নতুন পিন আলাদা হতে হবে এবং দুটিই ৬ ডিজিটের হতে হবে।';
+  }
+
+  const verifier = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      storageKey: 'opurnota-pin-verification',
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+  const { error } = await verifier.auth.signInWithPassword({
+    email,
+    password: await pinToPassword(phone, current),
+  });
+  if (error) return 'বর্তমান পিন যাচাই করা যায়নি। পিন দেখে আবার চেষ্টা করুন।';
+
+  try {
+    const { error: updateError } = await verifier.auth.updateUser({
+      password: await pinToPassword(phone, next),
+    });
+    return updateError ? 'পিন পরিবর্তন করা যায়নি। আবার চেষ্টা করুন।' : null;
+  } finally {
+    await verifier.auth.signOut({ scope: 'local' });
+  }
+}
+
+export async function arePasskeysEnabled(signal: AbortSignal) {
+  const response = await fetch(new URL('/auth/v1/settings', supabaseUrl), {
+    headers: { apikey: supabaseAnonKey },
+    cache: 'no-store',
+    signal,
+  });
+  return response.ok && (await response.json()).passkeys_enabled === true;
+}

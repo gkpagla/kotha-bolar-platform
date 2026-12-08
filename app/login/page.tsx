@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Loader2, MessageCircle, Eye, EyeOff } from 'lucide-react';
 import { supabase, isSupabaseConfigured, phoneToEmail, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
+import { usePasskeys } from '@/lib/use-passkeys';
 import { useAuth } from '@/lib/auth-context';
 
 export default function LoginPage() {
@@ -18,6 +19,24 @@ export default function LoginPage() {
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const passkeysAvailable = usePasskeys();
+  const [usingPasskey, setUsingPasskey] = useState(false);
+
+  async function loginWithPasskey() {
+    setUsingPasskey(true);
+    setError(null);
+    try {
+      const result = await supabase.auth.signInWithPasskey();
+      if (result.error || !result.data?.session) {
+        setError('পাসকি দিয়ে লগইন হয়নি। আবার চেষ্টা করুন অথবা পিন ব্যবহার করুন।');
+      }
+    } catch {
+      setError('পাসকি দিয়ে লগইন হয়নি। আবার চেষ্টা করুন অথবা পিন ব্যবহার করুন।');
+    } finally {
+      setUsingPasskey(false);
+    }
+  }
 
   const phoneValid = PHONE_REGEX.test(phone);
   const pinValid = PIN_REGEX.test(pin);
@@ -154,12 +173,17 @@ export default function LoginPage() {
 
               <Button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || usingPasskey}
                 className="h-12 w-full text-base font-semibold"
               >
                 {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : 'লগইন করুন'}
               </Button>
             </form>
+            {passkeysAvailable && (
+              <Button type="button" variant="outline" className="mt-3 w-full" disabled={submitting || usingPasskey} onClick={() => void loginWithPasskey()}>
+                {usingPasskey ? 'পাসকি যাচাই হচ্ছে…' : 'পাসকি দিয়ে লগইন করুন'}
+              </Button>
+            )}
 
             <p className="mt-6 text-center text-sm text-muted-foreground">
               একাউন্ট নেই?{' '}
