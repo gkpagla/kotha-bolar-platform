@@ -253,6 +253,10 @@ function DashboardContent() {
           <span className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/15"><CirclePlus size={16} /></span> ওয়ালেটে টাকা যোগ করতে ওয়ালেট খুলুন।</span>
           <ChevronRight size={18} className="shrink-0 text-emerald-200" />
         </Link>
+        <Link href="/history" className="flex items-center justify-between gap-3 rounded-[26px] border border-teal-100 bg-white/95 px-5 py-4 text-sm font-bold text-teal-950 shadow-sm">
+          <span className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700"><History size={16} /></span> কল ও ওয়ালেটের বিস্তারিত ইতিহাস</span>
+          <ChevronRight size={18} className="shrink-0 text-teal-600" />
+        </Link>
 
         <section className="bg-white/95 backdrop-blur-md rounded-[26px] p-5 border border-teal-100 shadow-[0_8px_30px_rgba(13,148,136,0.06)]">
           <div className="flex justify-between items-center">

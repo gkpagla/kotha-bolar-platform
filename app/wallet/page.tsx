@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { Loader2, Wallet, RefreshCw, History, ArrowUpRight, ReceiptText, Clock, Phone, Smartphone, Send, Info, CheckCircle2, FileText } from 'lucide-react';
 import { RequireAuth, TabBar } from '@/components/tab-bar';
 import { SupportPopup } from '@/components/support-chat';
@@ -168,6 +169,10 @@ function CashWallet() {
           <p className="relative mt-2 text-[11px] text-teal-200/75">{listener ? 'কথা বলে অর্জিত আপনার মোট উত্তোলনযোগ্য ব্যালেন্স' : 'কল করার জন্য আপনার বর্তমান ব্যালেন্স'}</p>
           <p role="status" className="relative text-xs text-teal-100">{refreshFeedback}</p>
         </header>
+        {profile?.role === "a" && <Link href="/history#wallet" className="flex min-h-12 items-center justify-between gap-3 rounded-[22px] border border-teal-100/90 bg-white px-4 py-3 text-sm font-bold text-teal-950 shadow-sm">
+          <span className="flex items-center gap-2.5"><span className="grid size-8 place-items-center rounded-xl bg-teal-50 text-teal-700"><History size={15} /></span> বিস্তারিত ব্যবহারের ইতিহাস</span>
+          <ArrowUpRight size={16} className="shrink-0 text-teal-600" />
+        </Link>}
         {listener && <section id="earnings" className="scroll-mt-4 rounded-[26px] border border-teal-100/90 bg-white p-4 shadow-[0_10px_28px_-10px_rgba(13,148,136,0.08)]">
           <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-teal-950"><span className="grid size-7 place-items-center rounded-lg bg-teal-50 text-teal-700"><History size={14} /></span> কলের আয়ের ইতিহাস</h2>
           {historyError && <p role="alert" className="mt-2 text-sm text-rose-800">
