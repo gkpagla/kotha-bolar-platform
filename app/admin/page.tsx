@@ -505,7 +505,7 @@ function AdminContent() {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <button type="button" title="রিফ্রেশ" aria-label="রিফ্রেশ" onClick={() => setRefresh(refresh + 1)} className="rounded-lg border border-white/20 p-2.5 hover:bg-white/10"><RefreshCw size={17} /></button>
+            <button type="button" title="রিফ্রেশ" aria-label="রিফ্রেশ" onClick={() => setRefresh((value) => value + 1)} className="rounded-lg border border-white/20 p-2.5 hover:bg-white/10 active:scale-95" ><RefreshCw size={17} /></button>
             <button type="button" title="লগআউট" aria-label="লগআউট" onClick={() => void logout()} className="rounded-lg border border-white/20 p-2.5 hover:bg-white/10"><LogOut size={17} /></button>
           </div>
         </div>
