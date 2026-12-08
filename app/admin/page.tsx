@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import AdminGroupLedger from '@/components/admin-group-ledger';
@@ -77,7 +77,7 @@ function AdminPasswordForm() {
   );
 }
 
-type Thread = { user_id: string; nickname: string; blocked: boolean; last_message_at: string | null };
+type Thread = { user_id: string; nickname: string; blocked: boolean; last_message_at: string | null; admin_unread?: boolean };
 
 function UserConversation({ userId, name, status, onUpdated }: {
   userId: string; name: string; status?: Thread; onUpdated: () => void;
@@ -123,26 +123,31 @@ function SupportInbox({ refresh, selected, onSelect }: {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activeThread, setActiveThread] = useState<Thread>();
   const [search, setSearch] = useState('');
+  const [readFilter, setReadFilter] = useState<'all' | 'read' | 'unread'>('all');
+  const latestLoad = useRef(0);
   const [offset, setOffset] = useState(0);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   const load = useCallback(async () => {
+    const request = ++latestLoad.current;
     setLoading(true);
-    let query = supabase.from('support_threads').select('user_id,nickname,blocked,last_message_at', { count: 'exact' });
+    let query = supabase.from('support_threads').select('user_id,nickname,blocked,last_message_at,admin_unread', { count: 'exact' });
+    if (readFilter !== 'all') query = query.eq('admin_unread', readFilter === 'unread');
     const value = search.trim();
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) query = query.eq('user_id', value);
     else if (value) query = query.ilike('nickname', '%' + value.replace(/[\%_]/g, '\$&') + '%');
     const { data, error, count } = await query.order('last_message_at', { ascending: false, nullsFirst: false })
       .order('user_id').range(offset, offset + 24);
+    if (request !== latestLoad.current) return;
     setError(Boolean(error));
     if (!error) {
       setThreads(data ?? []);
       setCount(count ?? 0);
     }
     setLoading(false);
-  }, [offset, search]);
+  }, [offset, search, readFilter]);
 
   const selectedId = selected?.id;
   const loadSelected = useCallback(async () => {
@@ -159,7 +164,9 @@ function SupportInbox({ refresh, selected, onSelect }: {
     }, () => { void load(); void loadSelected(); }).subscribe((state) => {
       if (state === 'SUBSCRIBED') { void load(); void loadSelected(); }
     });
-    return () => { void supabase.removeChannel(channel); };
+    const onRead = () => void load();
+    window.addEventListener('support-read', onRead);
+    return () => { latestLoad.current++; window.removeEventListener('support-read', onRead); void supabase.removeChannel(channel); };
   }, [load, loadSelected]);
 
   return (
@@ -169,10 +176,15 @@ function SupportInbox({ refresh, selected, onSelect }: {
           <input aria-label="চ্যাট খুঁজুন" placeholder="নাম বা পূর্ণ ইউজার আইডি" value={search} maxLength={100}
             onChange={(event) => { setSearch(event.target.value); setOffset(0); }} className="min-w-0 flex-1 py-3 text-sm focus:outline-none" />
         </label>
+        <div role="group" aria-label="চ্যাট পড়ার অবস্থা" className="flex flex-wrap gap-2 border-b px-4 py-2">
+          {([['all', 'সব'], ['read', 'পড়া'], ['unread', 'না-পড়া']] as const).map(([value, label]) => <button key={value}
+            type="button" aria-pressed={readFilter === value} onClick={() => { setReadFilter(value); setOffset(0); }}
+            className="min-h-10 rounded-lg border px-3 text-sm font-semibold aria-pressed:bg-indigo-950 aria-pressed:text-white">{label}</button>)}
+        </div>
         {error ? <p role="alert" className="p-5 text-sm text-rose-800">ইনবক্স লোড হয়নি।</p>
           : threads.length === 0 ? <div className="grid justify-items-center gap-3 px-4 py-12 text-center">
             <Inbox size={28} className="text-indigo-700" />
-            <p className="text-sm text-slate-700">{loading ? 'চ্যাট লোড হচ্ছে…' : 'কোনো চ্যাট নেই। ইউজার তালিকা থেকেও চ্যাট শুরু করতে পারবেন।'}</p>
+            <p className="text-sm text-slate-700">{loading ? 'চ্যাট লোড হচ্ছে…' : readFilter === 'all' ? 'কোনো চ্যাট নেই। ইউজার তালিকা থেকেও চ্যাট শুরু করতে পারবেন।' : 'এই ফিল্টারে কোনো চ্যাট নেই।'}</p>
           </div> : <ul className="divide-y divide-slate-100">
             {threads.map((thread) => (
               <li key={thread.user_id}>
@@ -181,7 +193,7 @@ function SupportInbox({ refresh, selected, onSelect }: {
                   className={`flex w-full items-center justify-between gap-2 px-4 py-3 text-left ${selectedId === thread.user_id ? 'bg-indigo-50' : 'hover:bg-slate-50'}`}>
                   <span className="min-w-0"><span className="block truncate text-sm font-bold">{thread.nickname}</span>
                     <span className="text-xs text-slate-600">{thread.user_id.slice(0, 8)}{thread.blocked && ' · ব্লক'}</span></span>
-                  <ChevronRight size={16} className="shrink-0" />
+                  {thread.admin_unread ? <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-1 text-xs font-bold text-emerald-900">না-পড়া</span> : <ChevronRight size={16} className="shrink-0" />}
                 </button>
               </li>
             ))}

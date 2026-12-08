@@ -31,6 +31,28 @@ export default function SupportChat({ userId, topic = 'message', admin = false }
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const history = useRef<HTMLDivElement>(null);
+  const lastRead = useRef<string>();
+  const latestIncoming = [...messages].reverse().find((message) => admin
+    ? message.sender_id === userId || message.sender_id === null
+    : message.sender_id !== userId)?.id;
+
+  useEffect(() => {
+    if (loading || !latestIncoming) return;
+    let active = true;
+    const mark = async () => {
+      if (document.hidden || lastRead.current === latestIncoming) return;
+      const { error } = await supabase.rpc('mark_support_read', { p_user: userId, p_message: latestIncoming });
+      if (!active || error) return;
+      lastRead.current = latestIncoming;
+      window.dispatchEvent(new Event('support-read'));
+    };
+    void mark();
+    document.addEventListener('visibilitychange', mark);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', mark);
+    };
+  }, [latestIncoming, loading, userId]);
 
   const load = useCallback(async () => {
     const [messagesResult, thread] = await Promise.all([
