@@ -217,7 +217,7 @@ function ListenerDashboard() {
             {profile?.nickname || 'প্রিয় Listener'}
           </h2>
           <p className="text-sm text-gray-500 mt-1">
-            মানুষের কথা শুনুন, টাকা আয় করুন।
+            মানুষের কথা মন দিয়ে শুনুন—কথার সময় অনুযায়ী আয় করুন।
           </p>
         </section>
 
@@ -253,7 +253,7 @@ function ListenerDashboard() {
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="font-bold">শ্রোতার অবস্থা</h3>
-              <p className="mt-1 text-xs text-gray-500">কল গ্রহণের নিয়ন্ত্রণ</p>
+              <p className="mt-1 text-xs text-gray-500">অনলাইন হয়ে কলের অপেক্ষায় থাকুন</p>
             </div>
             <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
               isBusy ? 'bg-orange-50 text-orange-700' :
@@ -271,8 +271,8 @@ function ListenerDashboard() {
             }`}>
               {statusLoading ? 'লোড হচ্ছে...' :
                 isBusy ? 'Busy – কলে আছেন' :
-                isOnline ? (presenceFresh ? 'Online – কল গ্রহণে প্রস্তুত' : 'সংযোগ যাচাই হচ্ছে। কল পেতে এই পেজটি খোলা রাখুন।') :
-                'Offline – কল পাওয়া যাবে না'}
+                isOnline ? (presenceFresh ? 'অনলাইন — কলের অপেক্ষায় আছেন' : 'সংযোগ যাচাই হচ্ছে। কল পেতে এই পেজটি খোলা রাখুন।') :
+                'অফলাইন — এখন কল আসবে না'}
             </p>
 
             <button
@@ -298,8 +298,8 @@ function ListenerDashboard() {
                 <PhoneIncoming size={19} />
               </span>
               <div>
-                <h3 className="font-bold text-sm">কল অনুরোধ</h3>
-                <p className="text-xs text-gray-500 mt-0.5">নতুন কল এলে এখানেই দেখবেন</p>
+                <h3 className="font-bold text-sm">নতুন কল</h3>
+                <p className="text-xs text-gray-500 mt-0.5">কলটি গ্রহণ করে কথা বলুন—সময় অনুযায়ী আয় জমবে।</p>
               </div>
             </div>
             {profile?.id && <CallPanel compact role="listener" userId={profile.id} onSettled={refreshCallData} />}
