@@ -30,7 +30,10 @@ function connectedSeconds(call: SettledCall | undefined) {
 }
 
 const date = new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeZone: 'Asia/Dhaka' });
+const dateTime = new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dhaka' });
 const count = new Intl.NumberFormat('bn-BD');
+const filters = [['all', 'সব'], ['waiting', 'অপেক্ষমাণ'], ['done', 'সম্পন্ন'], ['rejected', 'বাতিল']] as const;
+type Filter = (typeof filters)[number][0];
 const statuses: Record<string, string> = { pending: 'অপেক্ষমাণ', approved: 'অনুমোদিত', paid: 'পরিশোধিত', rejected: 'বাতিল' };
 const kinds: Record<string, string> = { deposit: 'টাকা জমা', charge: 'কল চার্জ', earning: 'কল আয়', adjustment: 'অ্যাডমিন জমা', withdrawal: 'উত্তোলন', refund: 'টাকা ফেরত', bonus: 'মাসিক উপহার' };
 
@@ -39,7 +42,9 @@ function CashWallet() {
   const id = profile?.id;
   const listener = profile?.role === 'b';
   const [balance, setBalance] = useState<number | null>(null);
-  const [requests, setRequests] = useState<Request[]>([]);
+  const [requests, setRequests] = useState<Request[] | null>(null);
+  const [requestsError, setRequestsError] = useState(false);
+  const [filter, setFilter] = useState<Filter>('all');
   const [ledger, setLedger] = useState<Entry[]>([]);
   const [earnings, setEarnings] = useState<CallEarning[] | null>(null);
   const [settledCalls, setSettledCalls] = useState<Record<string, SettledCall>>({});
@@ -63,6 +68,7 @@ function CashWallet() {
     const [wallet, transactions, entries] = results;
     setLoadError(results.some((result) => Boolean(result.error)));
     if (!wallet.error) setBalance(wallet.data?.balance_paisa ?? 0);
+    setRequestsError(Boolean(transactions.error));
     if (transactions.data) setRequests(transactions.data);
     if (entries.data) setLedger(entries.data);
     return !wallet.error;
@@ -152,6 +158,15 @@ function CashWallet() {
     }
   }
 
+  // An approved withdrawal is still waiting until the money is sent.
+  const group = (status: string): Filter => status === 'rejected' ? 'rejected'
+    : status === 'paid' || (status === 'approved' && !listener) ? 'done'
+    : status === 'pending' || status === 'approved' ? 'waiting' : 'all';
+  const statusLabel = (status: string) => listener && status === 'approved' ? 'অনুমোদিত · টাকা পাঠানো বাকি'
+    : listener && status === 'paid' ? 'টাকা পাঠানো হয়েছে' : statuses[status] ?? status;
+  const shown = requests?.filter((request) => filter === 'all' || group(request.status) === filter) ?? [];
+  const shortcut = 'flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-[20px] border border-teal-100/90 bg-white px-1.5 py-2.5 text-center text-xs font-bold text-teal-950 shadow-sm';
+
   return (
     <main className="mx-auto min-h-screen max-w-md bg-gradient-to-b from-[#F2FAFA] via-[#F7FCFC] to-[#EDF7F6] px-4 pb-28 pt-5 shadow-[0_0_60px_rgba(13,148,136,0.14)]">
       <div className="space-y-4">
@@ -169,10 +184,13 @@ function CashWallet() {
           <p className="relative mt-2 text-[11px] text-teal-200/75">{listener ? 'কথা বলে অর্জিত আপনার মোট উত্তোলনযোগ্য ব্যালেন্স' : 'কল করার জন্য আপনার বর্তমান ব্যালেন্স'}</p>
           <p role="status" className="relative text-xs text-teal-100">{refreshFeedback}</p>
         </header>
-        {profile?.role === "a" && <Link href="/history#wallet" className="flex min-h-12 items-center justify-between gap-3 rounded-[22px] border border-teal-100/90 bg-white px-4 py-3 text-sm font-bold text-teal-950 shadow-sm">
-          <span className="flex items-center gap-2.5"><span className="grid size-8 place-items-center rounded-xl bg-teal-50 text-teal-700"><History size={15} /></span> বিস্তারিত ব্যবহারের ইতিহাস</span>
-          <ArrowUpRight size={16} className="shrink-0 text-teal-600" />
-        </Link>}
+        {(profile?.role === 'a' || listener) && <nav aria-label="ওয়ালেট শর্টকাট" className="grid grid-cols-3 gap-2">
+          <a href="#money-request" className={shortcut}><ArrowUpRight size={18} className="text-teal-700" /> {listener ? 'টাকা উত্তোলন' : 'টাকা যোগ করুন'}</a>
+          <a href="#request-status" className={shortcut}><Clock size={18} className="text-teal-700" /> রিকোয়েস্টের অবস্থা</a>
+          {listener
+            ? <a href="#earnings" className={shortcut}><History size={18} className="text-teal-700" /> কলের আয়ের ইতিহাস</a>
+            : <Link href="/history#wallet" className={shortcut}><History size={18} className="text-teal-700" /> ব্যবহারের ইতিহাস</Link>}
+        </nav>}
         {listener && <section id="earnings" className="scroll-mt-4 rounded-[26px] border border-teal-100/90 bg-white p-4 shadow-[0_10px_28px_-10px_rgba(13,148,136,0.08)]">
           <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-teal-950"><span className="grid size-7 place-items-center rounded-lg bg-teal-50 text-teal-700"><History size={14} /></span> কলের আয়ের ইতিহাস</h2>
           {historyError && <p role="alert" className="mt-2 text-sm text-rose-800">
@@ -196,7 +214,7 @@ function CashWallet() {
           })}</ul>}
         </section>}
         {loadError && <p role="alert" className="text-sm text-rose-800">ওয়ালেটের তথ্য লোড করা যায়নি। <button className="underline" onClick={() => void load()}>আবার চেষ্টা করুন</button></p>}
-        <form id="money-request" onSubmit={submit} className="grid gap-3.5 rounded-[28px] border border-teal-100/90 bg-white p-5 shadow-[0_14px_34px_-10px_rgba(13,148,136,0.1)]">
+        {profile && <form id="money-request" onSubmit={submit} className="grid scroll-mt-4 gap-3.5 rounded-[28px] border border-teal-100/90 bg-white p-5 shadow-[0_14px_34px_-10px_rgba(13,148,136,0.1)]">
           <div className="flex items-center gap-2.5">
             <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-tr from-teal-500 to-emerald-400 text-teal-950"><ArrowUpRight size={16} /></span>
             <div><h2 className="text-base font-bold leading-none text-teal-950">{listener ? 'টাকা উত্তোলন' : 'টাকা যোগ করুন'}</h2><p className="mt-1 text-[10px] text-slate-500">রিকোয়েস্ট সরাসরি অ্যাডমিন লাইভ চ্যাটে যাবে</p></div>
@@ -232,14 +250,23 @@ function CashWallet() {
             {busy && <Loader2 size={16} className="animate-spin" />} {listener ? 'উত্তোলনের রিকোয়েস্ট পাঠান' : 'অ্যাডমিনের সাথে পেমেন্ট চ্যাট খুলুন'} <Send size={16} className="text-emerald-200" />
           </button>
           {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
-        </form>
-        <section className="rounded-[26px] border border-teal-100/90 bg-white p-4 shadow-[0_10px_28px_-10px_rgba(13,148,136,0.08)]">
+        </form>}
+        <section id="request-status" className="scroll-mt-4 rounded-[26px] border border-teal-100/90 bg-white p-4 shadow-[0_10px_28px_-10px_rgba(13,148,136,0.08)]">
           <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-teal-950"><span className="grid size-7 place-items-center rounded-lg bg-amber-50 text-amber-700"><Clock size={14} /></span> রিকোয়েস্টের অবস্থা</h2>
-          {requests.length === 0 ? <p className="flex items-center gap-2 rounded-2xl border border-teal-100/60 bg-[#F6FBFB] px-3.5 py-3 text-xs text-slate-500"><CheckCircle2 size={14} className="shrink-0 text-teal-500" /> কোনো রিকোয়েস্ট নেই।</p> :
-            <ul className="divide-y">{requests.map((request) => <li key={request.id} className="py-3 text-sm">
-              <div className="flex justify-between gap-2"><strong>{taka(request.paisa)}</strong><span>{statuses[request.status]}</span></div>
+          <div role="group" aria-label="রিকোয়েস্ট ফিল্টার" className="grid grid-cols-4 gap-1.5">
+            {filters.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}
+              className={`min-h-11 rounded-xl border px-1 text-xs font-bold ${filter === value ? 'border-teal-600 bg-teal-700 text-white' : 'border-teal-100 bg-teal-50 text-teal-900'}`}>{label}</button>)}
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500">শুধু সর্বশেষ ৩০টি পর্যন্ত রিকোয়েস্ট দেখানো হয়।</p>
+          {requestsError && <p role="alert" className="mt-2 text-sm text-rose-800">রিকোয়েস্ট লোড করা যায়নি। <button type="button" className="min-h-11 px-2 underline" onClick={() => void load()}>আবার চেষ্টা করুন</button></p>}
+          {requests === null ? !requestsError && <p className="mt-2 text-sm text-slate-600">রিকোয়েস্ট লোড হচ্ছে…</p>
+            : requests.length === 0 ? !requestsError && <p className="mt-2 flex items-center gap-2 rounded-2xl border border-teal-100/60 bg-[#F6FBFB] px-3.5 py-3 text-xs text-slate-500"><CheckCircle2 size={14} className="shrink-0 text-teal-500" /> কোনো রিকোয়েস্ট নেই।</p>
+            : shown.length === 0 ? <p className="mt-2 rounded-2xl border border-teal-100/60 bg-[#F6FBFB] px-3.5 py-3 text-xs text-slate-500">এই ফিল্টারে কোনো রিকোয়েস্ট নেই।</p>
+            : <ul className="divide-y">{shown.map((request) => <li key={request.id} className="py-3 text-sm">
+              <div className="flex justify-between gap-2"><strong className="whitespace-nowrap">{taka(request.paisa)}</strong><span className="text-right">{statusLabel(request.status)}</span></div>
+              <p className="text-slate-600">{dateTime.format(new Date(request.created_at))}</p>
               {request.due_on && <p className="text-slate-600">পরিশোধের দিন {date.format(new Date(request.due_on + 'T00:00:00Z'))}</p>}
-              {request.ref && <p className="text-slate-600">TrxID {request.ref}</p>}
+              {request.ref && <p className="break-all text-slate-600">TrxID {request.ref}</p>}
             </li>)}</ul>}
         </section>
         <section id="transactions" className="rounded-[26px] border border-teal-100/90 bg-white p-4 shadow-[0_10px_28px_-10px_rgba(13,148,136,0.08)]">
