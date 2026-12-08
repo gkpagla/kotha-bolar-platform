@@ -155,7 +155,7 @@ const kindsFor = (f: WalletFilter): LedgerKind[] =>
 
 export type LedgerEntry = { id: number; kind: LedgerKind; paisa: number; source: string; note: string; created_at: string };
 // account / method / ref (payment identifiers) are intentionally not selected.
-export type DepositRequest = { id: string; paisa: number; status: RequestStatus; created_at: string; reviewed_at: string | null };
+export type DepositRequest = { id: string; paisa: number; status: RequestStatus; created_at: string };
 
 export async function fetchLedgerPage(userId: string, filter: WalletFilter, range: DateRange, beforeId?: number) {
   let q = supabase.from('cash_ledger').select('id,kind,paisa,source,note,created_at')
@@ -173,7 +173,7 @@ export async function fetchLedgerPage(userId: string, filter: WalletFilter, rang
 /** Deposit requests (status/timeline only) + the set of requests that already have a ledger deposit. */
 export async function fetchDepositState(userId: string) {
   const [reqs, credits] = await Promise.all([
-    supabase.from('cash_requests').select('id,paisa,status,created_at,reviewed_at')
+    supabase.from('cash_requests').select('id,paisa,status,created_at')
       .eq('user_id', userId).eq('kind', 'deposit').order('created_at', { ascending: false }).limit(1000),
     supabase.from('cash_ledger').select('source').eq('user_id', userId).eq('kind', 'deposit').limit(1000),
   ]);
