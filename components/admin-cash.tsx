@@ -148,6 +148,7 @@ export function AdminCashSettings({ refresh }: { refresh: number }) {
   const [totals, setTotals] = useState<{kind:string;paisa:number}[]>([]);
   const [tiers, setTiers] = useState<Tier[]>([]);
   const [amounts, setAmounts] = useState<Record<string,string>>({});
+  const [listenerAmounts, setListenerAmounts] = useState<Record<string, string>>({});
   const [month, setMonth] = useState('');
   const [bonus, setBonus] = useState<Bonus[] | null>(null);
   const [message, setMessage] = useState('');
@@ -164,6 +165,7 @@ export function AdminCashSettings({ refresh }: { refresh: number }) {
       if (rates.data) {
         setRates(rates.data);
         setAmounts(Object.fromEntries(rates.data.map((r) => [r.media,String(r.customer_paisa/100)])));
+        setListenerAmounts(Object.fromEntries(rates.data.map((r) => [r.media, String(r.listener_paisa / 100)])));
       }
       if (Array.isArray(totals.data)) setTotals(totals.data);
       if (Array.isArray(tiers.data)) setTiers(tiers.data);
@@ -185,6 +187,25 @@ export function AdminCashSettings({ refresh }: { refresh: number }) {
     setBusy(false);
     setMessage(error ? 'নতুন দর সেভ হয়নি।' : 'নতুন দর পরবর্তী কল থেকে প্রযোজ্য।');
     if (!error) setChange(change+1);
+  }
+
+  async function setListenerRate(event: FormEvent, rate: Rate) {
+    event.preventDefault();
+    if (busy) return;
+    const price = parseTaka(listenerAmounts[rate.media] ?? '');
+    if (price === null || price <= 0 || price > rate.customer_paisa) {
+      setMessage('শ্রোতার রেট শূন্যের বেশি এবং গ্রাহকের কল রেটের সমান বা কম হতে হবে।');
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.rpc('admin_set_listener_rate', { p_media: rate.media, p_paisa: price });
+    setBusy(false);
+    if (error) {
+      setMessage('শ্রোতার রেট সেভ হয়নি। হিসাব রিফ্রেশ করে আবার চেষ্টা করুন।');
+      return;
+    }
+    setRates((items) => items.map((item) => item.media === rate.media ? { ...item, listener_paisa: price } : item));
+    setMessage('গ্রুপ B-এর নতুন রেট পরবর্তী কল রিকোয়েস্ট থেকে প্রযোজ্য।');
   }
 
   async function tier(event: FormEvent<HTMLFormElement>) {
@@ -231,6 +252,18 @@ export function AdminCashSettings({ refresh }: { refresh: number }) {
           <button disabled={busy} className="mt-2 rounded bg-indigo-700 px-3 py-2 text-sm text-white">দর সেভ করুন</button>
         </form>;
       })}
+    </section>
+    <section className="space-y-3 rounded-2xl border bg-white p-4">
+      <h2 className="font-bold">গ্রুপ B · শ্রোতার আয়ের রেট</h2>
+      <p className="text-sm text-slate-600">টাকা/মিনিটে রেট সেট করুন। নতুন কলে আয় সংযুক্ত সময় অনুযায়ী প্রতি সেকেন্ডে হিসাব হবে।</p>
+      {rates.map((rate) => <form key={rate.media} onSubmit={(event) => void setListenerRate(event, rate)} className="rounded-lg border p-3">
+        <label className="grid gap-1 text-sm">{rate.media === 'audio' ? 'অডিও' : 'ভিডিও'} · শ্রোতার টাকা/মিনিট
+          <input value={listenerAmounts[rate.media] ?? ''} inputMode="decimal" required className="rounded border p-2"
+            onChange={(event) => setListenerAmounts({ ...listenerAmounts, [rate.media]: event.target.value })} />
+        </label>
+        <p className="mt-1 text-sm text-slate-600">বর্তমান রেট {taka(rate.listener_paisa)}/মিনিট</p>
+        <button type="submit" disabled={busy} className="mt-2 rounded bg-indigo-700 px-3 py-2 text-sm text-white disabled:opacity-50">শ্রোতার রেট সেভ করুন</button>
+      </form>)}
     </section>
     <section className="space-y-3 rounded-2xl border bg-white p-4">
       <h2 className="font-bold">শ্রোতার মাসিক উপহার</h2>
