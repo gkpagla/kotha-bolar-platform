@@ -175,7 +175,8 @@ function DashboardContent() {
               <div>
                 <h2 className="text-lg font-bold leading-snug tracking-tight">কথা বলার সঙ্গী খুঁজুন</h2>
                 <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-teal-200/15 bg-white/10 px-2.5 py-0.5 text-xs text-teal-100">
-                  <span className="size-2 shrink-0 rounded-full bg-emerald-400" /> Online Listener: {listeners.length} জন
+                  <span className={`size-2 shrink-0 rounded-full ${!listenerLoading && !listenerError && listeners.length ? 'bg-emerald-400' : 'bg-slate-400'}`} />
+                  <span role="status">{listenerLoading ? 'শ্রোতার তালিকা লোড হচ্ছে…' : listenerError ? 'শ্রোতার তথ্য পাওয়া যায়নি' : `অনলাইন শ্রোতা: ${listeners.length} জন`}</span>
                 </p>
               </div>
             </div>
@@ -197,7 +198,7 @@ function DashboardContent() {
           <h2 className="font-bold">শ্রোতার তালিকা</h2>
           {listenerLoading ? (
             <p className="text-center text-sm text-gray-500 py-6">
-              Listener খোঁজা হচ্ছে...
+              শ্রোতার তালিকা লোড হচ্ছে…
             </p>
           ) : listenerError ? (
             <p className="text-center text-sm text-red-500 py-6">
@@ -207,10 +208,10 @@ function DashboardContent() {
             <div className="text-center py-7">
               <Users size={32} className="mx-auto text-gray-300 mb-2" />
               <p className="text-sm font-medium text-gray-600">
-                এই মুহূর্তে কোনো Listener Online নেই।
+                এই মুহূর্তে কোনো শ্রোতা অনলাইনে নেই।
               </p>
               <p className="text-xs text-gray-400 mt-1">
-                Listener Online হলে এখানে দেখা যাবে।
+                শ্রোতা অনলাইন হলে এখানে দেখা যাবে।
               </p>
             </div>
           ) : (

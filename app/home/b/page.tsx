@@ -31,6 +31,7 @@ function ListenerDashboard() {
   const [isBusy, setIsBusy] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState('');
+  const [changingTo, setChangingTo] = useState<boolean | null>(null);
 
   const loadWallet = useCallback(async () => {
     if (!profile?.id) return;
@@ -154,6 +155,7 @@ function ListenerDashboard() {
     setStatusError('');
 
     const nextStatus = !isOnline;
+    setChangingTo(nextStatus);
     if (nextStatus) unlockRingtone();
 
     const { error } = await supabase
@@ -170,6 +172,7 @@ function ListenerDashboard() {
       setIsOnline(nextStatus);
     }
 
+    setChangingTo(null);
     setStatusLoading(false);
   };
 
@@ -235,18 +238,21 @@ function ListenerDashboard() {
               </div>
               <CircleDot size={19} className={`shrink-0 ${isBusy ? 'text-amber-500' : isOnline ? 'text-emerald-500' : 'text-gray-400'}`} />
             </div>
-            <p className={`row-start-2 text-xs font-bold leading-snug ${
-              isBusy ? 'text-amber-200' : isOnline ? 'text-emerald-200' : 'text-slate-200'
+            <p role="status" className={`row-start-2 inline-flex w-fit items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold leading-snug ${
+              statusLoading ? 'text-white' : isBusy ? 'text-amber-200' : isOnline ? 'text-emerald-200' : 'text-slate-200'
             }`}>
-              {statusLoading ? 'লোড হচ্ছে...' :
-                isBusy ? 'Busy – কলে আছেন' :
-                isOnline ? (presenceFresh ? 'অনলাইন — কলের অপেক্ষায় আছেন' : 'সংযোগ যাচাই হচ্ছে। কল পেতে এই পেজটি খোলা রাখুন।') :
+              <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${
+                statusLoading ? 'animate-pulse bg-white/70' : isBusy ? 'bg-amber-400' : isOnline ? (presenceFresh ? 'bg-emerald-400' : 'animate-pulse bg-emerald-400') : 'bg-slate-400'
+              }`} />
+              {statusLoading ? (changingTo === null ? 'অবস্থা দেখা হচ্ছে…' : changingTo ? 'অনলাইন হচ্ছে…' : 'অফলাইন হচ্ছে…') :
+                isBusy ? 'ব্যস্ত — কলে আছেন' :
+                isOnline ? (presenceFresh ? 'অনলাইন — কলের অপেক্ষায়' : 'সংযোগ যাচাই হচ্ছে। কল পেতে পেজটি খোলা রাখুন।') :
                 'অফলাইন — এখন কল আসবে না'}
             </p>
             <button onClick={toggleOnline} disabled={statusLoading || isBusy}
               className={`col-start-2 row-span-2 row-start-1 flex min-h-11 items-center justify-center gap-1 rounded-xl px-2 py-2 text-xs font-bold text-white disabled:opacity-50 ${isOnline ? 'bg-teal-800' : 'bg-green-600'}`}>
               <Power size={15} />
-              {statusLoading ? 'অপেক্ষা করুন...' : isOnline ? 'Go Offline' : 'Go Online'}
+              {statusLoading ? 'অপেক্ষা করুন...' : isOnline ? 'অফলাইন হোন' : 'অনলাইন হোন'}
             </button>
             {statusError && <p className="mt-2 text-[10px] text-red-500">{statusError}</p>}
           </section>

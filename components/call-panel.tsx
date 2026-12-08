@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Phone, PhoneOff, Video, Mic, MicOff, VideoOff, Volume2 } from 'lucide-react';
+import { Phone, PhoneOff, Video, Mic, MicOff, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { taka } from '@/lib/money';
 import { useAuth } from '@/lib/auth-context';
@@ -57,6 +57,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   const [cameraOff, setCameraOff] = useState(false);
   const [active, setActive] = useState(false);
   const [soundBlocked, setSoundBlocked] = useState(false);
+  const [soundOff, setSoundOff] = useState(false);
   const [remoteVideoReady, setRemoteVideoReady] = useState(false);
   const [freeRemaining, setFreeRemaining] = useState<number | null>(null);
   const [receipt, setReceipt] = useState('');
@@ -100,6 +101,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     setMuted(false);
     setCameraOff(false);
     setSoundBlocked(false);
+    setSoundOff(false);
     setRemoteVideoReady(false);
     setFreeRemaining(null);
     setStatus(message || 'কল শেষ হচ্ছে…');
@@ -620,6 +622,12 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next; });
     setMuted(next);
   };
+  const toggleRemoteSound = () => {
+    const next = !soundOff;
+    if (remoteAudioRef.current) remoteAudioRef.current.muted = next;
+    setSoundOff(next);
+    if (!next) void playRemoteSound();
+  };
   const toggleSpeaker = () => {
     if (route && !route.switching) void routeRef.current?.setSpeaker(!route.speakerOn);
   };
@@ -666,7 +674,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           </p>}
         </header>
         <div className="relative min-h-0 flex-1">
-          <audio ref={remoteAudioRef} autoPlay />
+          <audio ref={remoteAudioRef} autoPlay muted={soundOff} />
           {mediaType === 'video' && <>
             <video ref={remoteVideoRef} autoPlay muted playsInline aria-label="অপর পক্ষের ভিডিও"
               className={`absolute inset-0 h-full w-full object-contain ${remoteVideoReady ? 'visible' : 'invisible'}`} />
@@ -679,18 +687,23 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
             </div>
           )}
         </div>
-        <footer className="z-10 flex flex-wrap items-center justify-center gap-3 bg-[#093A3E] px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          {soundBlocked && <button type="button" onClick={() => void playRemoteSound()} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-slate-900"><Volume2 size={18} /> শব্দ চালু করুন</button>}
-          <button type="button" onClick={toggleMute} aria-pressed={muted} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-900 px-4 text-sm font-bold">
+        <footer className="z-10 flex flex-wrap max-h-[60dvh] shrink-0 items-stretch justify-center gap-3 overflow-y-auto bg-[#093A3E] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {soundBlocked && <button type="button" onClick={() => void playRemoteSound()} className="inline-flex min-h-12 basis-full items-center justify-center gap-2 rounded-full bg-white px-3 text-sm font-bold text-slate-900"><Volume2 size={18} /> শব্দ চালু করুন</button>}
+          <button type="button" onClick={toggleMute} aria-pressed={muted} className="inline-flex min-h-12 min-w-[8rem] flex-1 items-center justify-center gap-2 rounded-full py-2 text-center leading-tight bg-teal-900 px-3 text-sm font-bold">
             {muted ? <MicOff size={18}/> : <Mic size={18}/>} {muted ? 'মাইক চালু' : 'মিউট'}
           </button>
-          {mediaType === 'audio' && route?.canToggle && <button type="button" onClick={toggleSpeaker} disabled={route.switching} aria-pressed={route.speakerOn} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-900 px-4 text-sm font-bold disabled:opacity-50">
+          <button type="button" onClick={toggleRemoteSound} aria-pressed={soundOff}
+            aria-label={soundOff ? 'অপর পক্ষের শব্দ চালু করুন' : 'অপর পক্ষের শব্দ বন্ধ করুন'}
+            className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-full bg-teal-900 px-3">
+            {soundOff ? <VolumeX size={18}/> : <Volume2 size={18}/>}
+          </button>
+          {mediaType === 'audio' && route?.canToggle && <button type="button" onClick={toggleSpeaker} disabled={route.switching} aria-pressed={route.speakerOn} className="inline-flex min-h-12 min-w-[8rem] flex-1 items-center justify-center gap-2 rounded-full py-2 text-center leading-tight bg-teal-900 px-3 text-sm font-bold disabled:opacity-50">
             <Volume2 size={18}/> {route.speakerOn ? 'স্পিকার বন্ধ' : 'স্পিকার চালু'}
           </button>}
-          {mediaType === 'video' && <button type="button" onClick={toggleCamera} aria-pressed={cameraOff} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-900 px-4 text-sm font-bold">
+          {mediaType === 'video' && <button type="button" onClick={toggleCamera} aria-pressed={cameraOff} className="inline-flex min-h-12 min-w-[8rem] flex-1 items-center justify-center gap-2 rounded-full py-2 text-center leading-tight bg-teal-900 px-3 text-sm font-bold">
             {cameraOff ? <VideoOff size={18}/> : <Video size={18}/>} {cameraOff ? 'ক্যামেরা চালু' : 'ক্যামেরা বন্ধ'}
           </button>}
-          <button type="button" onClick={() => void finish(true)} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-red-700 px-4 text-sm font-bold">
+          <button type="button" onClick={() => void finish(true)} className="inline-flex min-h-14 basis-full items-center justify-center gap-2 rounded-full bg-red-700 px-3 text-sm font-bold">
             <PhoneOff size={18}/> কল শেষ
           </button>
         </footer>

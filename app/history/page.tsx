@@ -167,7 +167,7 @@ function CallsTab({ userId }: { userId: string }) {
         </div>
         {error && <ErrorLine onRetry={() => void load(false)} />}
         {!error && loading && <p className="py-3 text-sm text-slate-600">কলের ইতিহাস লোড হচ্ছে…</p>}
-        {!error && !loading && items.length === 0 && <p className={emptyBox}><Info size={14} className="shrink-0 text-teal-500" /> কোনো কল পাওয়া যায়নি।</p>}
+        {!error && !loading && items.length === 0 && <p role="status" className={emptyBox}><Info size={14} className="shrink-0 text-teal-500" /> {(media !== 'all' || status !== 'all' || range.from || range.to) ? 'এই ফিল্টারে কোনো কল পাওয়া যায়নি। ফিল্টার বদলে দেখুন।' : 'এখনও কোনো কলের রেকর্ড নেই।'}</p>}
         {!loading && items.length > 0 && <ul className="divide-y">{items.map((c) => <CallCard key={c.id} call={c} />)}</ul>}
         {!loading && <LoadMore visible={hasMore} busy={more} onClick={() => void load(true)} />}
       </section>
@@ -364,7 +364,7 @@ function WalletTab({ userId }: { userId: string }) {
         </div>
         {error && <ErrorLine onRetry={() => setReload((n) => n + 1)} />}
         {!error && loading && <p className="py-3 text-sm text-slate-600">ওয়ালেটের ইতিহাস লোড হচ্ছে…</p>}
-        {!error && !loading && items.length === 0 && <p className={emptyBox}><Info size={14} className="shrink-0 text-teal-500" /> কোনো লেনদেন বা রিকোয়েস্ট নেই।</p>}
+        {!error && !loading && items.length === 0 && <p role="status" className={emptyBox}><Info size={14} className="shrink-0 text-teal-500" /> {(filter !== 'all' || range.from || range.to) ? 'এই ফিল্টারে কোনো লেনদেন বা রিকোয়েস্ট পাওয়া যায়নি। ফিল্টার বদলে দেখুন।' : 'এখনও কোনো লেনদেন বা রিকোয়েস্টের রেকর্ড নেই।'}</p>}
         {!loading && items.length > 0 && <ul className="divide-y">{items.map((it) => <WalletRow key={it.key} item={it} />)}</ul>}
         {!loading && <LoadMore visible={hasMore} busy={more} onClick={() => void load(true)} />}
       </section>
