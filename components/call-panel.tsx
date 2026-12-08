@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Phone, PhoneOff, Video, Mic, MicOff, VideoOff, Volume2, Flag } from 'lucide-react';
+import { Phone, PhoneOff, Video, Mic, MicOff, VideoOff, Flag } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { taka } from '@/lib/money';
 import { useAuth } from '@/lib/auth-context';
@@ -54,7 +54,6 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [active, setActive] = useState(false);
-  const [soundBlocked, setSoundBlocked] = useState(false);
   const [remoteVideoReady, setRemoteVideoReady] = useState(false);
   const [freeRemaining, setFreeRemaining] = useState<number | null>(null);
   const [receipt, setReceipt] = useState('');
@@ -103,7 +102,6 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     setIncoming(null);
     setMuted(false);
     setCameraOff(false);
-    setSoundBlocked(false);
     setRemoteVideoReady(false);
     setFreeRemaining(null);
     setStatus(message || 'কল শেষ হচ্ছে…');
@@ -163,16 +161,6 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = previous; };
   }, [active]);
-
-  const playRemoteSound = useCallback(async () => {
-    if (!remoteAudioRef.current) return;
-    try {
-      await remoteAudioRef.current.play();
-      setSoundBlocked(false);
-    } catch {
-      setSoundBlocked(true);
-    }
-  }, []);
 
   useEffect(() => {
     if (role !== 'caller') return;
@@ -408,7 +396,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
             if (track.kind === 'video') {
               setRemoteVideoReady(true);
               void remoteVideoRef.current?.play().catch(() => undefined);
-            } else void playRemoteSound();
+            } else void remoteAudioRef.current?.play().catch(() => undefined);
             void meter();
           };
           track.onunmute = arrived;
@@ -610,7 +598,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
       leaveAgora?.();
       stopMedia();
     };
-  }, [callId, active, role, peerId, mediaType, userId, finish, stopMedia, playRemoteSound, reportIncident]);
+  }, [callId, active, role, peerId, mediaType, userId, finish, stopMedia, reportIncident]);
 
   const toggleMute = () => {
     const next = !muted;
@@ -674,7 +662,6 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           )}
         </div>
         <footer className="z-10 flex flex-wrap items-center justify-center gap-3 bg-[#093A3E] px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          {soundBlocked && <button type="button" onClick={() => void playRemoteSound()} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-slate-900"><Volume2 size={18} /> শব্দ চালু করুন</button>}
           <button type="button" onClick={toggleMute} aria-pressed={muted} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-900 px-4 text-sm font-bold">
             {muted ? <MicOff size={18}/> : <Mic size={18}/>} {muted ? 'মাইক চালু' : 'মিউট'}
           </button>
