@@ -15,6 +15,9 @@ export default function LoginPage() {
   const { session, profile, loading: authLoading } = useAuth();
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginMode, setLoginMode] = useState<'email' | 'phone'>('email');
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -33,11 +36,11 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
 
-    if (!phoneValid) {
+    if (loginMode === 'phone' && !phoneValid) {
       setError('সঠিক ১১ ডিজিটের ফোন নম্বর দিন (01 দিয়ে শুরু)');
       return;
     }
-    if (!pinValid) {
+    if (loginMode === 'phone' && !pinValid) {
       setError('পিন অবশ্যই ৬ ডিজিটের হতে হবে');
       return;
     }
@@ -49,10 +52,15 @@ export default function LoginPage() {
 
     setSubmitting(true);
     try {
-    const password = await pinToPassword(phone, pin);
+    const passwordValue = loginMode === 'phone' ? await pinToPassword(phone, pin) : password;
+    if (loginMode === 'email' && (!email.trim() || !passwordValue)) {
+      setError('ইমেইল ও পাসওয়ার্ড দিন');
+      setSubmitting(false);
+      return;
+    }
     const { error: authError } = await supabase.auth.signInWithPassword({
-      email: phoneToEmail(phone),
-      password,
+      email: loginMode === 'phone' ? phoneToEmail(phone) : email.trim(),
+      password: passwordValue,
     });
 
     if (authError) {
@@ -100,10 +108,25 @@ export default function LoginPage() {
 
         <Card className="border-none shadow-md shadow-black/5">
           <CardHeader className="pb-2">
-            <p className="text-base font-semibold">লগইন</p>
+            <div className="flex items-center justify-between">
+              <p className="text-base font-semibold">লগইন</p>
+              <button type="button" className="text-xs font-semibold text-primary" onClick={() => { setLoginMode((mode) => mode === 'email' ? 'phone' : 'email'); setError(null); }}>
+                {loginMode === 'email' ? 'ফোন/PIN ব্যবহার করুন' : 'ইমেইল ব্যবহার করুন'}
+              </button>
+            </div>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
+              {loginMode === 'email' ? <>
+                <div className="space-y-2">
+                  <label htmlFor="email" className="text-sm font-medium">ইমেইল</label>
+                  <Input id="email" type="email" autoComplete="email" placeholder="admin@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className="h-12 text-base" />
+                </div>
+                <div className="space-y-2">
+                  <label htmlFor="password" className="text-sm font-medium">পাসওয়ার্ড</label>
+                  <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12 text-base" />
+                </div>
+              </> : <>
               <div className="space-y-2">
                 <label htmlFor="phone" className="text-sm font-medium">
                   ফোন নম্বর
@@ -147,6 +170,7 @@ export default function LoginPage() {
                   </button>
                 </div>
               </div>
+              </>}
 
               {error && (
                 <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
