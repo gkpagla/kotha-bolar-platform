@@ -212,6 +212,7 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
             <button type="button" onClick={() => onChat(selected.id, selected.nickname)}
               className="mr-2 mt-4 rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white">লাইভ চ্যাট খুলুন</button>
           )}
+          {selected.role !== 'admin' && <AccountClosure key={selected.id} userId={selected.id} />}
           {selected.role === 'a' && <ManualCredit key={selected.id} user={selected} onCredit={() => setActivityRevision((revision) => revision + 1)} />}
           {selected.role !== 'admin' && <button disabled={saving} onClick={() => void toggleVerification(selected)}
             className="mt-4 rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800 disabled:opacity-40">
@@ -234,4 +235,36 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
       )}
     </div>
   );
+}
+
+function AccountClosure({ userId }: { userId: string }) {
+  const [closed, setClosed] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc('admin_account_closed', { p_user: userId }).then(({ data, error }) => {
+      if (!active) return;
+      if (error) setError('অ্যাকাউন্টের অবস্থা লোড করা যায়নি।');
+      else setClosed(data === true);
+    });
+    return () => { active = false; };
+  }, [userId]);
+  async function changeStatus() {
+    if (closed === null || busy) return;
+    if (!window.confirm(closed ? 'অ্যাকাউন্টটি পুনরায় খুলবেন?' : 'অ্যাকাউন্টটির লগইন ও কল বন্ধ করবেন?')) return;
+    setBusy(true);
+    setError('');
+    const { error } = await supabase.rpc('admin_set_account_closed', { p_user: userId, p_closed: !closed });
+    setBusy(false);
+    if (error) setError('অ্যাকাউন্টের অবস্থা বদলানো যায়নি।');
+    else setClosed(!closed);
+  }
+  return <div className="mt-4">
+    {closed !== null && <button type="button" disabled={busy} onClick={() => void changeStatus()}
+      className="rounded-lg border border-rose-700 px-3 py-2 text-sm font-semibold text-rose-800 disabled:opacity-40">
+      {closed ? 'অ্যাকাউন্ট পুনরায় খুলুন' : 'অ্যাকাউন্ট বন্ধ করুন'}
+    </button>}
+    {error && <p role="alert" className="mt-2 text-sm text-rose-800">{error}</p>}
+  </div>;
 }

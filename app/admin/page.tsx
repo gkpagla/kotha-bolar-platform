@@ -9,6 +9,7 @@ import {
 
 import AdminCash, { AdminCashSettings, CashQueue } from '@/components/admin-cash';
 import AdminUserDirectory from '@/components/admin-user-directory';
+import AdminAgora from '@/components/admin-agora';
 import { RequireAuth } from '@/components/tab-bar';
 import SupportChat from '@/components/support-chat';
 import { useAuth } from '@/lib/auth-context';
@@ -334,6 +335,37 @@ function CallReports({ refresh }: { refresh: number }) {
   </section>;
 }
 
+const activityLabels: Record<string, string> = {
+  block: 'ইউজার ব্লক', unblock: 'ইউজার আনব্লক', rate: 'কলের দর পরিবর্তন',
+  deposit_approved: 'জমা অনুমোদন', deposit_rejected: 'জমা বাতিল',
+  withdrawal_paid: 'উত্তোলন পরিশোধ', withdrawal_rejected: 'উত্তোলন বাতিল',
+};
+
+function AdminActivity({ refresh }: { refresh: number }) {
+  const [rows, setRows] = useState<{ event: string; target: string; actor: string; occurred_at: string; amount_paisa: number | null }[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc('admin_activity_report').then(({ data, error }) => {
+      if (!active) return;
+      setFailed(Boolean(error));
+      if (Array.isArray(data)) setRows(data);
+    });
+    return () => { active = false; };
+  }, [refresh]);
+  return <details className="rounded-2xl border bg-white p-4">
+    <summary className="cursor-pointer font-bold">অ্যাডমিন কার্যকলাপ</summary>
+    {failed ? <p role="alert" className="mt-3 text-sm text-rose-800">কার্যকলাপ লোড হয়নি।</p>
+      : rows === null ? <p className="mt-3 text-sm">লোড হচ্ছে…</p>
+      : rows.length === 0 ? <p className="mt-3 text-sm">কোনো কার্যকলাপ পাওয়া যায়নি।</p>
+      : <ul className="mt-3 divide-y">{rows.map((row, index) => <li key={index} className="break-all py-3 text-sm">
+        <p className="font-semibold">{activityLabels[row.event] ?? row.event} · {date.format(new Date(row.occurred_at))}</p>
+        <p>লক্ষ্য {row.target} · অ্যাডমিন {row.actor}</p>
+        {row.amount_paisa !== null && <p>{taka(row.amount_paisa)}</p>}
+      </li>)}</ul>}
+  </details>;
+}
+
 function AdminContent() {
   const { profile, signOut } = useAuth();
   const router = useRouter();
@@ -400,6 +432,8 @@ function AdminContent() {
           {view === 'calls' && <CallReports refresh={refresh} />}
           {view === 'settings' && <div className="space-y-4">
             <AdminCashSettings refresh={refresh} />
+            <AdminActivity refresh={refresh} />
+            <AdminAgora />
             <AdminPasswordForm />
           </div>}
         </main>
