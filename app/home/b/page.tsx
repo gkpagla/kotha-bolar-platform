@@ -249,22 +249,16 @@ function ListenerDashboard() {
         </section>
 
         {/* Online Status */}
-        <section className="overflow-hidden rounded-3xl border border-violet-100 bg-white p-5 shadow-[0_8px_24px_rgba(76,29,149,0.06)]">
-          <div className="flex items-center justify-between gap-3">
+        <section className="bg-white rounded-2xl p-5 border border-violet-100">
+          <div className="flex items-center justify-between">
             <div>
               <h3 className="font-bold">শ্রোতার অবস্থা</h3>
-              <p className="mt-1 text-xs text-gray-500">অনলাইন হয়ে কলের অপেক্ষায় থাকুন</p>
+              <p className="text-xs text-gray-500 mt-1">অনলাইন হয়ে কলের অপেক্ষায় থাকুন</p>
             </div>
-            <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
-              isBusy ? 'bg-orange-50 text-orange-700' :
-              isOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600'
-            }`}>
-              <CircleDot size={15} />
-              {statusLoading ? 'যাচাই হচ্ছে' : isBusy ? 'কলে আছেন' : isOnline ? 'অনলাইন' : 'অফলাইন'}
-            </span>
+            <CircleDot size={25} className={isBusy ? 'text-orange-500' : isOnline ? 'text-green-500' : 'text-gray-400'} />
           </div>
 
-          <div className={`mt-4 rounded-2xl border p-4 ${isOnline ? 'border-emerald-100 bg-gradient-to-br from-emerald-50 to-white' : 'border-violet-100 bg-gradient-to-br from-violet-50 to-white'}`}>
+          <div className="mt-4 rounded-xl bg-gray-50 p-4">
             <p className={`font-bold text-sm ${
               isBusy ? 'text-orange-600' :
               isOnline ? 'text-green-600' : 'text-gray-500'
@@ -278,8 +272,8 @@ function ListenerDashboard() {
             <button
               onClick={toggleOnline}
               disabled={statusLoading || isBusy}
-              className={`mt-4 min-h-12 w-full rounded-xl py-3 text-white font-bold shadow-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50 ${
-                isOnline ? 'bg-slate-800 hover:bg-slate-900' : 'bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700'
+              className={`mt-4 w-full py-3 rounded-xl text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50 ${
+                isOnline ? 'bg-gray-600' : 'bg-green-600'
               }`}
             >
               <Power size={18} />
@@ -292,17 +286,15 @@ function ListenerDashboard() {
             )}
           </div>
 
-          <div className="mt-5 border-t border-violet-100 pt-4">
+          <div className="mt-4 border-t border-gray-100 pt-4">
             <div className="flex items-center gap-2">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-violet-50 text-violet-600">
-                <PhoneIncoming size={19} />
-              </span>
+              <PhoneIncoming className="text-violet-600" size={20} />
               <div>
                 <h3 className="font-bold text-sm">নতুন কল</h3>
                 <p className="text-xs text-gray-500 mt-0.5">কলটি গ্রহণ করে কথা বলুন—সময় অনুযায়ী আয় জমবে।</p>
               </div>
             </div>
-            {profile?.id && <CallPanel compact role="listener" userId={profile.id} onSettled={refreshCallData} />}
+            {profile?.id && <CallPanel role="listener" userId={profile.id} onSettled={refreshCallData} />}
           </div>
         </section>
 
