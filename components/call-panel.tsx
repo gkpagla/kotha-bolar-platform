@@ -372,10 +372,12 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           if (stopped() || checking || stoppedByServer) return;
           const now = Date.now();
           if (freeEnd !== null) setFreeRemaining(Math.max(0, Math.ceil((freeEnd - now) / 1000)));
-          if ((deadline === null && now >= setupDeadline) || (deadline !== null && now >= deadline) ||
+          const timedOut = deadline !== null && now >= deadline;
+          if ((deadline === null && now >= setupDeadline) || timedOut ||
               (lostAt !== null && now - lostAt >= 8000)) {
             stoppedByServer = true;
-            await finish(true, deadline === null ? 'কল সংযুক্ত হয়নি। আবার চেষ্টা করুন।' : 'কল শেষ হয়েছে। ওয়ালেট দেখুন।');
+            await finish(true, timedOut ? 'কলের সময়সীমা শেষ হয়েছে'
+              : deadline === null ? 'কল সংযুক্ত হয়নি। আবার চেষ্টা করুন' : 'সংযোগ বিচ্ছিন্ন হয়েছে');
             return;
           }
           const audioLive = remote.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted);
