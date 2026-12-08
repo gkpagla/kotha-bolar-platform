@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 
 export type CashRequest = {
   id: string; paisa: number; status: string; method: string | null; ref: string | null;
-  account?: string | null; due_on: string | null; nickname?: string; total?: number;
+  account?: string | null; due_on: string | null; nickname?: string; total?: number; created_at?: string;
 };
 
 const methods: Record<string, string> = { bkash: 'বিকাশ', nagad: 'নগদ', rocket: 'রকেট' };
@@ -38,6 +38,7 @@ export function CashReview({ request, withdrawal = false, onUpdated }: { request
 
   return <div className="rounded-xl border border-slate-200 p-3.5">
     <p className="font-semibold">{request.nickname && request.nickname + ' · '}{taka(request.paisa)} · {states[request.status]}</p>
+    {request.created_at && <p className="mt-1 text-sm text-slate-600">রিকোয়েস্টের তারিখ {date.format(new Date(request.created_at))}</p>}
     {request.account && <p className="mt-1 break-all text-sm text-slate-700">{methods[request.method ?? '']} · {request.account}</p>}
     {request.due_on && <p className="mt-1 text-sm text-slate-600">পরিশোধের দিন {date.format(new Date(request.due_on + 'T00:00:00Z'))}</p>}
     {request.ref && <p className="text-sm text-slate-700">TrxID {request.ref}</p>}
@@ -66,16 +67,22 @@ export function CashQueue({ kind, refresh, userId }: { kind: 'deposit' | 'withdr
   const [revision, setRevision] = useState(0);
   const [rows, setRows] = useState<CashRequest[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [pendingOnly, setPendingOnly] = useState(!userId);
+  const [pendingCount, setPendingCount] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
+    let latest = 0;
     const load = async () => {
-      const result = userId
+      const request = ++latest;
+      const queue = userId
         ? await supabase.from('cash_requests').select('id,paisa,status,method,ref,due_on').eq('user_id', userId).eq('kind',kind).order('created_at',{ascending:false}).range(offset,offset+24)
         : await supabase.rpc('admin_cash_requests',{ p_kind: kind, p_offset: offset });
-      if (active) {
-        setFailed(Boolean(result.error));
-        setRows(Array.isArray(result.data) ? result.data as CashRequest[] : []);
+      const count = userId ? null : await supabase.from('cash_requests').select('id', { count: 'exact', head: true }).eq('kind', kind).eq('status', 'pending');
+      if (active && request === latest) {
+        setPendingCount(count?.error ? null : count?.count ?? null);
+        setFailed(Boolean(queue.error));
+        setRows(Array.isArray(queue.data) ? queue.data as CashRequest[] : []);
       }
     };
     const refreshList = () => void load();
@@ -86,16 +93,32 @@ export function CashQueue({ kind, refresh, userId }: { kind: 'deposit' | 'withdr
     return () => { active=false; void supabase.removeChannel(channel); };
   }, [kind, offset, refresh, revision, userId]);
 
+  // The admin RPC orders all pending rows before reviewed rows, including across pages.
+  const visibleRows = pendingOnly ? rows?.filter((row) => row.status === 'pending') : rows;
+  const hasNext = userId ? rows?.length === 25 : pendingOnly && pendingCount !== null
+    ? pendingCount > offset + 25
+    : (!pendingOnly || visibleRows?.length === 25) && (rows?.[0]?.total ?? 0) > offset + 25;
+
+  function changeFilter(value: boolean) {
+    if (value === pendingOnly) return;
+    setPendingOnly(value);
+    if (offset !== 0) { setRows(null); setOffset(0); }
+  }
+
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
     <h3 className="font-bold">{kind === 'deposit' ? 'টাকা জমার রিকোয়েস্ট' : 'ম্যানুয়াল উত্তোলন'}</h3>
     {kind === 'withdrawal' && !userId && <p className="text-sm text-slate-600">পরিশোধের দিন মাসের ১০, ২০ ও ৩০। ফেব্রুয়ারিতে মাসের শেষ দিন।</p>}
-    {failed ? <p role="alert" className="text-sm text-rose-800">রিকোয়েস্ট লোড হয়নি।</p> : !rows ? <p className="text-sm">লোড হচ্ছে…</p>
-      : !rows.length ? <p className="text-sm text-slate-600">কোনো রিকোয়েস্ট নেই।</p> : rows.map((row) => (
+    {!userId && <div role="group" aria-label="রিকোয়েস্টের অবস্থা" className="flex flex-wrap gap-2">
+      <button type="button" aria-pressed={pendingOnly} onClick={() => changeFilter(true)} className="min-h-11 rounded-lg border px-3 text-sm font-semibold aria-pressed:bg-indigo-950 aria-pressed:text-white">অপেক্ষমাণ{pendingCount !== null && ` (${number.format(pendingCount)})`}</button>
+      <button type="button" aria-pressed={!pendingOnly} onClick={() => changeFilter(false)} className="min-h-11 rounded-lg border px-3 text-sm font-semibold aria-pressed:bg-indigo-950 aria-pressed:text-white">সব রিকোয়েস্ট</button>
+    </div>}
+    {failed ? <p role="alert" className="text-sm text-rose-800">রিকোয়েস্ট লোড হয়নি। <button type="button" className="underline" onClick={() => setRevision((n) => n + 1)}>আবার চেষ্টা করুন</button></p> : !visibleRows ? <p role="status" className="text-sm">লোড হচ্ছে…</p>
+      : !visibleRows.length ? <p className="text-sm text-slate-600">{pendingOnly ? 'এই পাতায় অপেক্ষমাণ রিকোয়েস্ট নেই।' : 'কোনো রিকোয়েস্ট নেই।'}</p> : visibleRows.map((row) => (
         <CashReview key={row.id} request={row} withdrawal={kind==='withdrawal'} onUpdated={() => setRevision((n) => n+1)} />
       ))}
-    {(offset > 0 || (userId ? rows?.length === 25 : (rows?.[0]?.total ?? 0) > offset+25)) && <div className="flex justify-between gap-2">
+    {(offset > 0 || hasNext) && <div className="flex justify-between gap-2">
       <button type="button" disabled={offset===0} onClick={() => setOffset(offset-25)} className="rounded border px-3 py-1.5 text-sm disabled:opacity-40">আগের</button>
-      <button type="button" disabled={userId ? rows?.length !== 25 : (rows?.[0]?.total ?? 0) <= offset+25} onClick={() => setOffset(offset+25)} className="rounded border px-3 py-1.5 text-sm disabled:opacity-40">পরের</button>
+      <button type="button" disabled={!hasNext || !rows || failed} onClick={() => { setRows(null); setOffset(offset+25); }} className="rounded border px-3 py-1.5 text-sm disabled:opacity-40">পরের</button>
     </div>}
   </section>;
 }
