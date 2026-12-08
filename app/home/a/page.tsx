@@ -154,7 +154,16 @@ function DashboardContent() {
       loadFreeUsage();
     }, 15000);
 
-    return () => clearInterval(interval);
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') void loadListeners();
+    };
+    document.addEventListener('visibilitychange', refreshVisible);
+    window.addEventListener('focus', refreshVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshVisible);
+      window.removeEventListener('focus', refreshVisible);
+    };
   }, [profile?.id, refreshDashboard, loadListeners, loadFreeUsage]);
 
   const handleLogout = async () => {

@@ -25,6 +25,7 @@ function ListenerDashboard() {
   const [error, setError] = useState('');
 
   const [isOnline, setIsOnline] = useState(false);
+  const [presenceFresh, setPresenceFresh] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState('');
@@ -87,15 +88,31 @@ function ListenerDashboard() {
   useEffect(() => {
     if (!profile?.id || !isOnline) return;
     const id = profile.id;
-    const ping = () => {
-      if (document.visibilityState === 'visible') {
-        void supabase.from('presence').update({ last_seen: new Date().toISOString() }).eq('user_id', id);
-      }
+    let active = true;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    const ping = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const { data, error } = await supabase.from('presence')
+        .update({ last_seen: new Date().toISOString() }).eq('user_id', id).eq('is_online', true)
+        .select('user_id').abortSignal(AbortSignal.timeout(8000)).maybeSingle();
+      if (!active) return;
+      setPresenceFresh(!error && Boolean(data));
+      clearTimeout(expiry);
+      if (data) expiry = setTimeout(() => setPresenceFresh(false), 65_000);
     };
-    ping();
+    void ping();
     const interval = setInterval(ping, 25_000);
     document.addEventListener('visibilitychange', ping);
-    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', ping); };
+    window.addEventListener('online', ping);
+    window.addEventListener('focus', ping);
+    return () => {
+      active = false;
+      clearTimeout(expiry);
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', ping);
+      window.removeEventListener('online', ping);
+      window.removeEventListener('focus', ping);
+    };
   }, [profile?.id, isOnline]);
 
   const refreshCallData = useCallback(() => {
@@ -240,7 +257,7 @@ function ListenerDashboard() {
             }`}>
               {statusLoading ? 'লোড হচ্ছে...' :
                 isBusy ? 'Busy – কলে আছেন' :
-                isOnline ? 'Online – কল গ্রহণে প্রস্তুত' :
+                isOnline ? (presenceFresh ? 'Online – কল গ্রহণে প্রস্তুত' : 'সংযোগ যাচাই হচ্ছে। কল পেতে এই পেজটি খোলা রাখুন।') :
                 'Offline – কল পাওয়া যাবে না'}
             </p>
 
