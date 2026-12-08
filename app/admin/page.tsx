@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import AdminGroupLedger from '@/components/admin-group-ledger';
+import AdminGroupMessage from '@/components/admin-group-message';
 import {
   ArrowDownToLine, ArrowLeft, ChevronRight,
   Flag, Inbox, LayoutDashboard, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users,
@@ -18,13 +19,14 @@ import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { taka } from '@/lib/money';
 
-type View = 'dashboard' | 'inbox' | 'users' | 'payouts' | 'reports' | 'calls' | 'settings';
+type View = 'dashboard' | 'inbox' | 'users' | 'payouts' | 'reports' | 'calls' | 'settings' | 'group-message';
 
 type Report = { id: string; reason: string; status: string; created_at: string };
 
 const views = [
   { id: 'dashboard', label: 'ড্যাশবোর্ড', icon: LayoutDashboard },
   { id: 'inbox', label: 'লাইভ চ্যাট', icon: Inbox },
+  { id: 'group-message', label: 'গ্রুপ মেসেজ', icon: Inbox },
   { id: 'users', label: 'ইউজার', icon: Users },
   { id: 'payouts', label: 'টাকার হিসাব', icon: ArrowDownToLine },
   { id: 'reports', label: 'রিপোর্ট', icon: Flag },
@@ -513,7 +515,7 @@ function AdminContent() {
   const group = groupMatch?.[1] === 'a' ? 'a' : groupMatch?.[1] === 'b' ? 'b' : undefined;
   const groupSection = groupMatch?.[2];
   const search = useSearchParams();
-  const view = payments ? 'payouts' : group ? 'users' : views.find(({ id }) => id !== 'payouts' && id === search.get('view'))?.id ?? 'dashboard';
+  const view = payments ? 'payouts' : pathname === '/admin/group-message' ? 'group-message' : group ? 'users' : views.find(({ id }) => id !== 'payouts' && id !== 'group-message' && id === search.get('view'))?.id ?? 'dashboard';
   const cashKind = search.get('kind') === 'withdrawal' ? 'withdrawal' : 'deposit';
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(() => {
     const user = search.get('user');
@@ -524,6 +526,7 @@ function AdminContent() {
 
   function openView(next: View, kind?: CashQueueKind) {
     if (next === 'payouts') router.push(`/admin/payments${kind ? `?kind=${kind}` : ''}`);
+    else if (next === 'group-message') router.push('/admin/group-message');
     else router.push(next === 'dashboard' ? '/admin' : `/admin?view=${next}`);
   }
 
@@ -579,6 +582,7 @@ function AdminContent() {
           <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{group ? `গ্রুপ ${group.toUpperCase()}${groupSection === 'users' ? ' · ইউজার তালিকা' : groupSection === 'ledger' ? ' · লেনদেনের হিসাব' : ''}` : views.find((item) => item.id === view)?.label}</h1></div>
           {view === 'dashboard' && <AdminDashboard refresh={refresh} onOpen={openView} />}
           {view === 'inbox' && <SupportInbox refresh={refresh} selected={selected} onSelect={setSelected} />}
+          {view === 'group-message' && <AdminGroupMessage />}
           {view === 'users' && <>
             <nav aria-label="ইউজার গ্রুপ" className="mb-4 flex flex-wrap gap-2">
               <Link href="/admin?view=users" className="rounded-lg border bg-white px-3 py-2 text-sm">সব ইউজার</Link>
