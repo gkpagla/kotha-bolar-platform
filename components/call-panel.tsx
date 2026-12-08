@@ -505,7 +505,11 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           const tracks = stream.getTracks().map((track) => track.kind === 'audio'
             ? AgoraRTC.createCustomAudioTrack({ mediaStreamTrack: track })
             : AgoraRTC.createCustomVideoTrack({ mediaStreamTrack: track }));
+          let subscribing = false;
+          let retryTimer: ReturnType<typeof setInterval> | undefined;
+          const remoteUid = provider.uid === 1 ? 2 : 1;
           leaveAgora = () => {
+            clearInterval(retryTimer);
             client.removeAllListeners();
             tracks.forEach((track) => track.close());
             void client.leave().catch(() => undefined);
@@ -515,21 +519,36 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
             if (agoraConnected) lostAt = null;
             else if (previous === 'CONNECTED') lostAt ??= Date.now();
           });
-          client.on('user-published', async (user, kind) => {
-            if (kind !== 'audio' && kind !== 'video') return;
-            if (user.uid !== (provider.uid === 1 ? 2 : 1) || stopped()) return;
+          const syncRemote = async () => {
+            if (subscribing || stopped() || !agoraConnected) return;
+            const user = client.remoteUsers.find((candidate) => candidate.uid === remoteUid);
+            if (!user) return;
+            subscribing = true;
             try {
-              await client.subscribe(user, kind);
-              const track = (kind === 'audio' ? user.audioTrack : user.videoTrack)?.getMediaStreamTrack();
-              if (track && !stopped()) {
-                remote.getTracks().filter((existing) => existing.kind === kind).forEach((existing) => remote.removeTrack(existing));
-                receiveTrack(track);
+              for (const kind of ['audio', 'video'] as const) {
+                if (stopped() || !(kind === 'audio' ? user.hasAudio : user.hasVideo)) continue;
+                const existing = remote.getTracks().find((track) => track.kind === kind);
+                const current = (kind === 'audio' ? user.audioTrack : user.videoTrack)?.getMediaStreamTrack();
+                if (existing && current?.id === existing.id && !existing.muted && existing.readyState === 'live') continue;
+                try {
+                  if (existing?.muted && current?.id === existing.id) await client.unsubscribe(user, kind);
+                  await client.subscribe(user, kind);
+                  const track = (kind === 'audio' ? user.audioTrack : user.videoTrack)?.getMediaStreamTrack();
+                  if (!track || stopped() || !(kind === 'audio' ? user.hasAudio : user.hasVideo)) continue;
+                  if (existing) remote.removeTrack(existing);
+                  receiveTrack(track);
+                } catch {
+                  // The peer can publish while this device is still joining.
+                  // The next reconciliation retries whichever track is missing.
+                }
               }
-            } catch {
-              if (!stopped()) setStatus('অপর পক্ষের মিডিয়া পাওয়া যায়নি।');
+            } finally {
+              subscribing = false;
             }
-          });
-          client.on('user-unpublished', (_user, kind) => {
+          };
+          client.on('user-published', () => void syncRemote());
+          client.on('user-unpublished', (user, kind) => {
+            if (user.uid !== remoteUid) return;
             remote.getTracks().filter((track) => track.kind === kind).forEach((track) => remote.removeTrack(track));
             if (kind === 'video') setRemoteVideoReady(false);
           });
@@ -541,6 +560,9 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           await client.join(provider.appId, call, provider.token, provider.uid);
           if (stopped()) { leaveAgora(); return; }
           await client.publish(tracks);
+          if (stopped()) return;
+          retryTimer = setInterval(() => void syncRemote(), 2500);
+          void syncRemote();
         }
       } catch (error) {
         if (!stopped()) void finish(true, error instanceof Error ? error.message : 'কল সংযুক্ত হয়নি।');
