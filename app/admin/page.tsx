@@ -236,25 +236,96 @@ function ReportsList({ refresh }: { refresh: number }) {
   );
 }
 
+type Period = 'today' | 'month' | 'pick' | 'custom';
+type Range = { from: string; to: string };
+type Summary = { selection: string; totals: Record<string, number>; shown: Range; updated: Date };
+
+const periods: { id: Period; label: string }[] = [
+  { id: 'today', label: 'আজ' },
+  { id: 'month', label: 'চলতি মাস' },
+  { id: 'pick', label: 'নির্দিষ্ট মাস' },
+  { id: 'custom', label: 'তারিখ থেকে তারিখ' },
+];
+const periodTitles: Record<Period, string> = {
+  today: 'আজকের হিসাব', month: 'চলতি মাসের হিসাব', pick: 'নির্বাচিত মাসের হিসাব', custom: 'নির্বাচিত সময়ের হিসাব',
+};
+
+// Keep these limits in sync with admin_cash_summary_range in the migration.
+const MIN_DAY = '2020-01-01';
+const MAX_DAYS = 366;
+const tooOld = 'এত পুরোনো তারিখের হিসাব দেখা যায় না।';
+const dhakaParts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayLabel = new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeZone: 'UTC' });
+
+function dhakaToday() {
+  const parts = Object.fromEntries(dhakaParts.formatToParts(new Date()).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function validDay(value: string) {
+  const time = Date.parse(value + 'T00:00:00Z');
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
+function resolveRange(mode: Period, month: string, from: string, to: string, today: string): Range | { error: string } {
+  if (mode === 'today') return { from: today, to: today };
+  if (mode === 'month') return { from: today.slice(0, 7) + '-01', to: today };
+  if (mode === 'pick') {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return { error: 'মাস বাছাই করুন।' };
+    if (month > today.slice(0, 7)) return { error: 'ভবিষ্যতের মাস বাছাই করা যাবে না।' };
+    const first = month + '-01';
+    if (first < MIN_DAY) return { error: tooOld };
+    const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    const last = month + '-' + String(lastDay).padStart(2, '0');
+    return { from: first, to: last < today ? last : today };
+  }
+  if (!validDay(from) || !validDay(to)) return { error: 'শুরু ও শেষের তারিখ দিন।' };
+  if (from > to) return { error: 'শুরুর তারিখ শেষের তারিখের পরে হতে পারবে না।' };
+  if (to > today) return { error: 'ভবিষ্যতের তারিখ বাছাই করা যাবে না।' };
+  if (from < MIN_DAY) return { error: tooOld };
+  const span = (Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000 + 1;
+  if (span > MAX_DAYS) return { error: `একবারে সর্বোচ্চ ${MAX_DAYS} দিনের হিসাব দেখা যাবে।` };
+  return { from, to };
+}
+
+function rangeLabel({ from, to }: Range) {
+  const format = (value: string) => dayLabel.format(new Date(value + 'T00:00:00Z'));
+  return from === to ? format(from) : `${format(from)} – ${format(to)}`;
+}
+
 function AdminDashboard({ refresh }: { refresh: number }) {
-  const [totals, setTotals] = useState<Record<string, number> | null>(null);
-  const [updated, setUpdated] = useState<Date>();
-  const [failed, setFailed] = useState(false);
+  const [mode, setMode] = useState<Period>('today');
+  const [month, setMonth] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [result, setResult] = useState<Summary | null>(null);
+  const [failure, setFailure] = useState<{ selection: string; message: string } | null>(null);
+
+  const today = dhakaToday();
+  const selection = [mode, month, from, to].join('|');
+  const checked = resolveRange(mode, month, from, to, today);
+  const invalid = 'error' in checked ? checked.error : '';
+  // Results and errors belong to the selection that produced them; anything else is hidden.
+  const current = result?.selection === selection ? result : null;
+  const failed = failure?.selection === selection ? failure.message : '';
 
   useEffect(() => {
     let active = true;
     let loading = false;
     async function load() {
       if (loading || document.hidden) return;
+      const range = resolveRange(mode, month, from, to, dhakaToday());
+      if ('error' in range) return;
       loading = true;
-      const { data, error } = await supabase.rpc('admin_cash_summary');
+      const { data, error } = await supabase.rpc('admin_cash_summary_range', { p_from: range.from, p_to: range.to });
       loading = false;
       if (!active) return;
-      setFailed(Boolean(error));
-      if (Array.isArray(data)) {
-        setTotals(Object.fromEntries(data.map((row) => [row.kind, Number(row.paisa)])));
-        setUpdated(new Date());
+      if (error || !Array.isArray(data)) {
+        setFailure({ selection, message: error?.code === '22023' ? 'তারিখের সীমা সঠিক নয়।' : 'হিসাব আপডেট করা যায়নি।' });
+        return;
       }
+      setFailure(null);
+      setResult({ selection, totals: Object.fromEntries(data.map((row) => [row.kind, Number(row.paisa)])), shown: range, updated: new Date() });
     }
     void load();
     const interval = window.setInterval(load, 15000);
@@ -264,18 +335,44 @@ function AdminDashboard({ refresh }: { refresh: number }) {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', load);
     };
-  }, [refresh]);
+  }, [refresh, selection, mode, month, from, to]);
 
+  function choose(next: Period) {
+    if (next === 'pick' && !month) setMonth(today.slice(0, 7));
+    if (next === 'custom' && !from && !to) { setFrom(today); setTo(today); }
+    setMode(next);
+  }
+
+  const totals = current?.totals;
   const cards = [
-    { label: 'প্ল্যাটফর্মের নিট কল আয়', value: totals?.platform },
+    { label: 'প্ল্যাটফর্মের নিট কল আয়', value: totals?.platform },
     { label: 'গ্রুপ A-এর কল চার্জ', value: totals ? -(totals.charge ?? 0) : undefined },
-    { label: 'গ্রুপ B-এর কল আয়', value: totals?.earning },
+    { label: 'গ্রুপ B-এর কল আয়', value: totals?.earning },
     { label: 'পরিশোধিত উত্তোলন', value: totals?.paid },
   ];
-  return <section aria-label="চলতি মাসের হিসাব">
-    <h2 className="text-lg font-bold">চলতি মাসের হিসাব</h2>
-    <p className="mt-1 text-sm text-slate-600">{updated ? `শেষ আপডেট ${date.format(updated)}` : 'বাংলাদেশ সময় অনুযায়ী'}</p>
-    {failed && <p role="alert" className="mt-3 text-sm text-rose-800">হিসাব আপডেট করা যায়নি।</p>}
+  const inputClass = 'rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal';
+  return <section aria-label={periodTitles[mode]}>
+    <h2 className="text-lg font-bold">{periodTitles[mode]}</h2>
+    <p className="mt-1 text-sm text-slate-600">{current ? `${rangeLabel(current.shown)} · শেষ আপডেট ${date.format(current.updated)}` : 'বাংলাদেশ সময় অনুযায়ী'}</p>
+    <div role="group" aria-label="সময়সীমা" className="mt-3 flex flex-wrap gap-2">
+      {periods.map((item) => <button type="button" key={item.id} aria-pressed={mode === item.id} onClick={() => choose(item.id)}
+        className={`rounded-lg border px-3 py-2 text-sm font-semibold ${mode === item.id ? 'border-indigo-950 bg-indigo-950 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}>{item.label}</button>)}
+    </div>
+    {mode === 'pick' && <label className="mt-3 grid max-w-xs gap-1 text-sm font-semibold">মাস
+      <input type="month" value={month} min={MIN_DAY.slice(0, 7)} max={today.slice(0, 7)} placeholder="YYYY-MM"
+        onChange={(event) => setMonth(event.target.value)} className={inputClass} />
+    </label>}
+    {mode === 'custom' && <div className="mt-3 grid max-w-md gap-3 sm:grid-cols-2">
+      <label className="grid gap-1 text-sm font-semibold">শুরুর তারিখ
+        <input type="date" value={from} min={MIN_DAY} max={today} onChange={(event) => setFrom(event.target.value)} className={inputClass} />
+      </label>
+      <label className="grid gap-1 text-sm font-semibold">শেষের তারিখ (এই দিনসহ)
+        <input type="date" value={to} min={MIN_DAY} max={today} onChange={(event) => setTo(event.target.value)} className={inputClass} />
+      </label>
+    </div>}
+    {invalid && <p role="alert" className="mt-3 text-sm text-rose-800">{invalid}</p>}
+    {!invalid && failed && <p role="alert" className="mt-3 text-sm text-rose-800">{failed}</p>}
+    {!invalid && !failed && !current && <p role="status" className="mt-3 text-sm text-slate-600">হিসাব লোড হচ্ছে…</p>}
     <dl className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
       {cards.map(({ label, value }, index) => <div key={label} className={`min-w-0 rounded-2xl border p-4 ${index === 0 ? 'border-indigo-950 bg-indigo-950 text-white' : 'border-slate-200 bg-white'}`}>
         <dt className="text-sm">{label}</dt>
