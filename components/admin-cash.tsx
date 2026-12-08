@@ -11,7 +11,6 @@ export type CashRequest = {
 
 const methods: Record<string, string> = { bkash: 'বিকাশ', nagad: 'নগদ', rocket: 'রকেট' };
 const states: Record<string, string> = { pending: 'অপেক্ষমাণ', approved: 'অনুমোদিত', paid: 'পরিশোধিত', rejected: 'বাতিল' };
-const labels: Record<string, string> = { deposit: 'টাকা জমা', charge: 'কল চার্জ', earning: 'শ্রোতার আয়', platform: 'প্ল্যাটফর্মের অংশ', adjustment: 'অ্যাডমিন জমা', withdrawal: 'সংরক্ষিত উত্তোলন', refund: 'ফেরত', bonus: 'মাসিক বোনাস', paid: 'পরিশোধিত' };
 const number = new Intl.NumberFormat('bn-BD');
 const date = new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeZone: 'Asia/Dhaka' });
 
@@ -145,7 +144,6 @@ export default function AdminCash({ refresh, kind, onChange }: { refresh: number
 
 export function AdminCashSettings({ refresh }: { refresh: number }) {
   const [rates, setRates] = useState<Rate[]>([]);
-  const [totals, setTotals] = useState<{kind:string;paisa:number}[]>([]);
   const [tiers, setTiers] = useState<Tier[]>([]);
   const [amounts, setAmounts] = useState<Record<string,string>>({});
   const [listenerAmounts, setListenerAmounts] = useState<Record<string, string>>({});
@@ -159,17 +157,16 @@ export function AdminCashSettings({ refresh }: { refresh: number }) {
     let active = true;
     void Promise.all([
       supabase.from('cash_rates').select('media,customer_paisa,listener_paisa').order('media'),
-      supabase.rpc('admin_cash_summary'), supabase.rpc('admin_cash_bonus_tiers'),
-    ]).then(([rates, totals, tiers]) => {
+      supabase.rpc('admin_cash_bonus_tiers'),
+    ]).then(([rates, tiers]) => {
       if (!active) return;
       if (rates.data) {
         setRates(rates.data);
         setAmounts(Object.fromEntries(rates.data.map((r) => [r.media,String(r.customer_paisa/100)])));
         setListenerAmounts(Object.fromEntries(rates.data.map((r) => [r.media, String(r.listener_paisa / 100)])));
       }
-      if (Array.isArray(totals.data)) setTotals(totals.data);
       if (Array.isArray(tiers.data)) setTiers(tiers.data);
-      if ([rates,totals,tiers].some((r) => r.error)) setMessage('কিছু হিসাব লোড হয়নি।');
+      if (rates.error || tiers.error) setMessage('কিছু সেটিংস লোড হয়নি।');
     });
     return () => { active=false; };
   }, [refresh, change]);
@@ -234,12 +231,6 @@ export function AdminCashSettings({ refresh }: { refresh: number }) {
 
   return <div className="space-y-4">
     {message && <p role="status" className="rounded-lg bg-indigo-50 p-3 text-sm">{message}</p>}
-    <section className="rounded-2xl border bg-white p-4">
-      <h2 className="font-bold">চলতি মাসের হিসাব</h2>
-      <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{Object.entries(labels).map(([kind,label]) => (
-        <div key={kind} className="rounded-lg bg-slate-100 p-3"><dt className="text-xs">{label}</dt><dd className="font-bold">{taka(Math.abs(totals.find((t) => t.kind===kind)?.paisa ?? 0))}</dd></div>
-      ))}</dl>
-    </section>
     <section className="space-y-3 rounded-2xl border bg-white p-4">
       <h2 className="font-bold">কলের দর</h2>
       {rates.map((rate) => {
