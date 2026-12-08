@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDownToLine, ArrowLeft, ChevronRight,
-  Flag, Inbox, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users,
+  Flag, Inbox, LayoutDashboard, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users,
 } from 'lucide-react';
 
 import AdminCash, { CashQueue } from '@/components/admin-cash';
@@ -13,12 +13,14 @@ import { RequireAuth } from '@/components/tab-bar';
 import SupportChat from '@/components/support-chat';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
+import { taka } from '@/lib/money';
 
-type View = 'inbox' | 'users' | 'payouts' | 'reports' | 'settings';
+type View = 'dashboard' | 'inbox' | 'users' | 'payouts' | 'reports' | 'settings';
 
 type Report = { id: string; reason: string; status: string; created_at: string };
 
 const views = [
+  { id: 'dashboard', label: 'ড্যাশবোর্ড', icon: LayoutDashboard },
   { id: 'inbox', label: 'লাইভ চ্যাট', icon: Inbox },
   { id: 'users', label: 'ইউজার', icon: Users },
   { id: 'payouts', label: 'টাকার হিসাব', icon: ArrowDownToLine },
@@ -232,11 +234,60 @@ function ReportsList({ refresh }: { refresh: number }) {
   );
 }
 
+function AdminDashboard({ refresh }: { refresh: number }) {
+  const [totals, setTotals] = useState<Record<string, number> | null>(null);
+  const [updated, setUpdated] = useState<Date>();
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let loading = false;
+    async function load() {
+      if (loading || document.hidden) return;
+      loading = true;
+      const { data, error } = await supabase.rpc('admin_cash_summary');
+      loading = false;
+      if (!active) return;
+      setFailed(Boolean(error));
+      if (Array.isArray(data)) {
+        setTotals(Object.fromEntries(data.map((row) => [row.kind, Number(row.paisa)])));
+        setUpdated(new Date());
+      }
+    }
+    void load();
+    const interval = window.setInterval(load, 15000);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, [refresh]);
+
+  const cards = [
+    { label: 'প্ল্যাটফর্মের নিট কল আয়', value: totals?.platform },
+    { label: 'গ্রুপ A-এর কল চার্জ', value: totals ? -(totals.charge ?? 0) : undefined },
+    { label: 'গ্রুপ B-এর কল আয়', value: totals?.earning },
+    { label: 'পরিশোধিত উত্তোলন', value: totals?.paid },
+  ];
+  return <section aria-label="চলতি মাসের হিসাব">
+    <h2 className="text-lg font-bold">চলতি মাসের হিসাব</h2>
+    <p className="mt-1 text-sm text-slate-600">{updated ? `শেষ আপডেট ${date.format(updated)}` : 'বাংলাদেশ সময় অনুযায়ী'}</p>
+    {failed && <p role="alert" className="mt-3 text-sm text-rose-800">হিসাব আপডেট করা যায়নি।</p>}
+    <dl className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {cards.map(({ label, value }, index) => <div key={label} className={`min-w-0 rounded-2xl border p-4 ${index === 0 ? 'border-indigo-950 bg-indigo-950 text-white' : 'border-slate-200 bg-white'}`}>
+        <dt className="text-sm">{label}</dt>
+        <dd className="mt-2 break-words text-xl font-bold tabular-nums">{totals ? taka(value ?? 0) : '—'}</dd>
+      </div>)}
+    </dl>
+  </section>;
+}
+
 function AdminContent() {
   const { profile, signOut } = useAuth();
   const router = useRouter();
   const [authorized, setAuthorized] = useState<boolean | null>(null);
-  const [view, setView] = useState<View>('inbox');
+  const [view, setView] = useState<View>('dashboard');
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
 
@@ -280,7 +331,7 @@ function AdminContent() {
         </div>
       </header>
       <div className="mx-auto max-w-[90rem] lg:grid lg:min-h-[calc(100vh-72px)] lg:grid-cols-[210px_minmax(0,1fr)]">
-        <nav aria-label="অ্যাডমিন নেভিগেশন" className="grid grid-cols-5 gap-1 border-b border-slate-200 bg-white px-2 py-2 lg:block lg:border-b-0 lg:border-r lg:p-4">
+        <nav aria-label="অ্যাডমিন নেভিগেশন" className="grid grid-cols-3 gap-1 border-b border-slate-200 bg-white px-2 py-2 sm:grid-cols-6 lg:block lg:border-b-0 lg:border-r lg:p-4">
           {views.map((item) => (
             <button type="button" key={item.id} aria-current={view === item.id ? 'page' : undefined} onClick={() => setView(item.id)}
               className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-center text-[11px] font-semibold lg:mb-1 lg:w-full lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm ${view === item.id ? 'bg-indigo-100 text-indigo-950' : 'text-slate-700 hover:bg-slate-100'}`}>
@@ -290,6 +341,7 @@ function AdminContent() {
         </nav>
         <main className="min-w-0 p-4 sm:p-7">
           <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{views.find((item) => item.id === view)?.label}</h1></div>
+          {view === 'dashboard' && <AdminDashboard refresh={refresh} />}
           {view === 'inbox' && <SupportInbox refresh={refresh} selected={selected} onSelect={setSelected} />}
           {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); setView('inbox'); }} />}
           {view === 'payouts' && <AdminCash refresh={refresh} />}
