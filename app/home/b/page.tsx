@@ -22,6 +22,7 @@ function ListenerDashboard() {
   const router = useRouter();
 
   const [balance, setBalance] = useState<number | null>(null);
+  const [listenerRates, setListenerRates] = useState<{ audio: number; video: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -85,6 +86,19 @@ function ListenerDashboard() {
       loadPresence();
     }
   }, [profile?.id, loadWallet, loadPresence]);
+
+  useEffect(() => {
+    if (!profile?.id) return;
+    let active = true;
+    void supabase.from('cash_rates').select('media,listener_paisa').then(({ data, error }) => {
+      if (!active || error || !data) return;
+      const rates = Object.fromEntries(data.map(row => [row.media, Number(row.listener_paisa)]));
+      if (Number.isFinite(rates.audio) && Number.isFinite(rates.video)) {
+        setListenerRates({ audio: rates.audio, video: rates.video });
+      }
+    });
+    return () => { active = false; };
+  }, [profile?.id]);
 
   useEffect(() => {
     if (!profile?.id || !isOnline) return;
@@ -289,7 +303,9 @@ function ListenerDashboard() {
           <div>
             <h3 className="font-bold text-sm">আয়ের হার</h3>
             <p className="text-xs text-gray-500 mt-1">
-              ফ্রি ও পেইড উভয় সময়েই অডিও ৳২.৫০ ও ভিডিও ৳৫ প্রতি মিনিটের হারে সেকেন্ডভিত্তিক আয়
+              {listenerRates
+                ? `প্রতি সংযুক্ত সেকেন্ডে আয়: অডিও ৳${new Intl.NumberFormat('bn-BD', { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(listenerRates.audio / 6000)} · ভিডিও ৳${new Intl.NumberFormat('bn-BD', { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(listenerRates.video / 6000)}। কথা বলার সময় অনুযায়ী আয় জমা হবে।`
+                : 'আয়ের হার লোড হচ্ছে…'}
             </p>
           </div>
         </section>
