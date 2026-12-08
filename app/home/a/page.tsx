@@ -243,7 +243,7 @@ function DashboardContent() {
         <Link href="/wallet" className="relative isolate block overflow-hidden rounded-[30px] border border-emerald-200/25 bg-gradient-to-br from-[#0A6862] via-[#0D827A] to-[#129B90] p-6 text-white shadow-[0_20px_40px_-14px_rgba(11,110,104,0.4)]">
           <span aria-hidden="true" className="absolute -right-8 -top-8 -z-10 size-36 rounded-full bg-white/15 blur-2xl" />
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2 text-sm font-bold"><span className="grid size-8 place-items-center rounded-xl bg-white/15"><Wallet size={16} /></span> আপনার টাকা ব্যালেন্স</span>
+            <span className="flex items-center gap-2 text-sm font-bold"><span className="grid size-8 place-items-center rounded-xl bg-white/15"><Wallet size={16} /></span> বর্তমান ব্যালেন্স</span>
             <span className="grid size-8 place-items-center rounded-full bg-white/10"><ArrowUpRight size={16} /></span>
           </div>
           <p className="mt-4 text-4xl font-extrabold tracking-tight">{loading ? '...' : balance === null ? '—' : taka(balance)}</p>

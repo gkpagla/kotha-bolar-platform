@@ -46,6 +46,8 @@ function CashWallet() {
   const [loadError, setLoadError] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshFeedback, setRefreshFeedback] = useState('');
   const [chat, setChat] = useState(false);
   const [busy, setBusy] = useState(false);
   const attempt = useRef<{ key: string; id: string }>();
@@ -62,6 +64,7 @@ function CashWallet() {
     if (!wallet.error) setBalance(wallet.data?.balance_paisa ?? 0);
     if (transactions.data) setRequests(transactions.data);
     if (entries.data) setLedger(entries.data);
+    return !wallet.error;
   }, [id]);
 
   const loadEarnings = useCallback(async () => {
@@ -134,6 +137,20 @@ function CashWallet() {
     }
   }
 
+  async function refreshWallet() {
+    if (!id || refreshing) return;
+    setRefreshing(true);
+    setRefreshFeedback('');
+    try {
+      const [updated] = await Promise.all([load(), loadEarnings()]);
+      setRefreshFeedback(updated ? 'ব্যালেন্স আপডেট হয়েছে।' : 'ব্যালেন্স আপডেট হয়নি। আবার চেষ্টা করুন।');
+    } catch {
+      setRefreshFeedback('ব্যালেন্স আপডেট হয়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   return (
     <main className="mx-auto min-h-screen max-w-md bg-gradient-to-b from-[#F2FAFA] via-[#F7FCFC] to-[#EDF7F6] px-4 pb-28 pt-5 shadow-[0_0_60px_rgba(13,148,136,0.14)]">
       <div className="space-y-4">
@@ -141,14 +158,15 @@ function CashWallet() {
           <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-emerald-400/15 blur-2xl" />
           <div aria-hidden="true" className="pointer-events-none absolute -bottom-10 -left-10 size-36 rounded-full bg-cyan-400/10 blur-2xl" />
           <div className="relative flex items-center justify-between gap-2">
-            <h1 className="flex items-center gap-2.5 text-base font-bold tracking-wide text-teal-100"><span className="grid size-9 place-items-center rounded-xl border border-teal-200/15 bg-white/10"><Wallet size={16} className="text-emerald-300" /></span> টাকা ওয়ালেট</h1>
-            <button type="button" onClick={() => { void load(); if (listener) void loadEarnings(); }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-3 text-xs font-semibold"><RefreshCw size={14} /> রিফ্রেশ</button>
+            <h1 className="flex items-center gap-2.5 text-base font-bold tracking-wide text-teal-100"><span className="grid size-9 place-items-center rounded-xl border border-teal-200/15 bg-white/10"><Wallet size={16} className="text-emerald-300" /></span> বর্তমান ব্যালেন্স</h1>
+            <button type="button" disabled={!id || refreshing} onClick={() => void refreshWallet()} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-3 text-xs font-semibold"><RefreshCw size={14} className={refreshing ? "motion-safe:animate-spin" : undefined} /> {refreshing ? "আপডেট হচ্ছে…" : "রিফ্রেশ"}</button>
           </div>
           <div className="relative mt-4 flex items-baseline gap-1.5">
             <span className="text-5xl font-extrabold tracking-tight">{balance === null ? '—' : taka(balance).replace('৳', '').trim()}</span>
             <span className="text-3xl font-bold text-emerald-300">৳</span>
           </div>
           <p className="relative mt-2 text-[11px] text-teal-200/75">{listener ? 'কথা বলে অর্জিত আপনার মোট উত্তোলনযোগ্য ব্যালেন্স' : 'কল করার জন্য আপনার বর্তমান ব্যালেন্স'}</p>
+          <p role="status" className="relative text-xs text-teal-100">{refreshFeedback}</p>
         </header>
         {listener && <section id="earnings" className="scroll-mt-4 rounded-[26px] border border-teal-100/90 bg-white p-4 shadow-[0_10px_28px_-10px_rgba(13,148,136,0.08)]">
           <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-teal-950"><span className="grid size-7 place-items-center rounded-lg bg-teal-50 text-teal-700"><History size={14} /></span> কলের আয়ের ইতিহাস</h2>
