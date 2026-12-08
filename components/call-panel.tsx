@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { taka } from '@/lib/money';
 import { useAuth } from '@/lib/auth-context';
 import { captureCallMedia, loadCallIceServers } from '@/lib/call-media';
+import { startVoiceRoute, type VoiceRoute, type VoiceRouteControl } from '@/lib/call-audio-route';
 import { ringIncomingCall, unlockRingtone } from '@/lib/web-push';
 
 type CallRole = 'caller' | 'listener';
@@ -58,6 +59,8 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   const [remoteVideoReady, setRemoteVideoReady] = useState(false);
   const [freeRemaining, setFreeRemaining] = useState<number | null>(null);
   const [receipt, setReceipt] = useState('');
+  const [route, setRoute] = useState<VoiceRoute | null>(null);
+  const routeRef = useRef<VoiceRouteControl | null>(null);
   const finishing = useRef(false);
   const preparing = useRef(false);
 
@@ -79,7 +82,9 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
-
+    routeRef.current?.dispose();
+    routeRef.current = null;
+    setRoute(null);
   }, []);
 
   const finish = useCallback(async (notify = true, message = '') => {
@@ -343,6 +348,10 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         remoteStreamRef.current = remote;
         if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
         if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
+        if (mediaType === 'audio' && remoteAudioRef.current) {
+          routeRef.current?.dispose();
+          routeRef.current = startVoiceRoute(remoteAudioRef.current, setRoute);
+        }
 
         const send = async (type: string, payload: object) => {
           const { error } = await supabase.from('call_signals').insert({
@@ -603,6 +612,9 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next; });
     setMuted(next);
   };
+  const toggleSpeaker = () => {
+    if (route && !route.switching) void routeRef.current?.setSpeaker(!route.speakerOn);
+  };
   const toggleCamera = () => {
     const next = !cameraOff;
     localStreamRef.current?.getVideoTracks().forEach(track => { track.enabled = !next; });
@@ -664,6 +676,9 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           <button type="button" onClick={toggleMute} aria-pressed={muted} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-900 px-4 text-sm font-bold">
             {muted ? <MicOff size={18}/> : <Mic size={18}/>} {muted ? 'মাইক চালু' : 'মিউট'}
           </button>
+          {mediaType === 'audio' && route?.canToggle && <button type="button" onClick={toggleSpeaker} disabled={route.switching} aria-pressed={route.speakerOn} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-900 px-4 text-sm font-bold disabled:opacity-50">
+            <Volume2 size={18}/> {route.speakerOn ? 'স্পিকার বন্ধ' : 'স্পিকার চালু'}
+          </button>}
           {mediaType === 'video' && <button type="button" onClick={toggleCamera} aria-pressed={cameraOff} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-900 px-4 text-sm font-bold">
             {cameraOff ? <VideoOff size={18}/> : <Video size={18}/>} {cameraOff ? 'ক্যামেরা চালু' : 'ক্যামেরা বন্ধ'}
           </button>}
