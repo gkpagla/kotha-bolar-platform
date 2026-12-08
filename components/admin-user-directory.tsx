@@ -212,6 +212,7 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
             <button type="button" onClick={() => onChat(selected.id, selected.nickname)}
               className="mr-2 mt-4 rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white">লাইভ চ্যাট খুলুন</button>
           )}
+          {selected.role === 'b' && <ListenerLocation key={selected.id} userId={selected.id} />}
           {selected.role !== 'admin' && <AccountClosure key={selected.id} userId={selected.id} />}
           {selected.role === 'a' && <ManualCredit key={selected.id} user={selected} onCredit={() => setActivityRevision((revision) => revision + 1)} />}
           {selected.role !== 'admin' && <button disabled={saving} onClick={() => void toggleVerification(selected)}
@@ -235,6 +236,29 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
       )}
     </div>
   );
+}
+
+function ListenerLocation({ userId }: { userId: string }) {
+  const [location, setLocation] = useState<{ latitude: number; longitude: number; shared_at: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void supabase.from('listener_work_location').select('latitude,longitude,shared_at').eq('user_id', userId).maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        setFailed(Boolean(error));
+        setLocation(data);
+      });
+    return () => { active = false; };
+  }, [userId]);
+  return <div className="mt-4 rounded-lg bg-slate-100 p-3 text-sm">
+    <h3 className="font-semibold">শেয়ার করা কাজের লোকেশন</h3>
+    {failed ? <p>লোকেশন লোড হয়নি।</p> : location ? <>
+      <p>{location.latitude}, {location.longitude} · {date.format(new Date(location.shared_at))}</p>
+      <a className="text-indigo-700 underline" target="_blank" rel="noreferrer"
+        href={`https://www.openstreetmap.org/?mlat=${location.latitude}&mlon=${location.longitude}#map=13/${location.latitude}/${location.longitude}`}>ম্যাপে দেখুন</a>
+    </> : <p>লোকেশন শেয়ার করা হয়নি।</p>}
+  </div>;
 }
 
 function AccountClosure({ userId }: { userId: string }) {
