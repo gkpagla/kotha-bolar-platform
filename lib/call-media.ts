@@ -27,6 +27,18 @@ async function waitForCameraFrame(stream: MediaStream): Promise<void> {
   }
 }
 
+function mediaErrorMessage(error: unknown, video: boolean): string {
+  const name = error instanceof DOMException ? error.name : '';
+  const device = video ? 'ক্যামেরা বা মাইক' : 'মাইক';
+  if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+    return `${video ? 'ক্যামেরা ও মাইকের' : 'মাইকের'} অনুমতি বন্ধ আছে। ব্রাউজারের সেটিংসে অনুমতি দিয়ে আবার চেষ্টা করুন।`;
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return `${device} পাওয়া যাচ্ছে না। ডিভাইস লাগানো আছে কিনা দেখে আবার চেষ্টা করুন।`;
+  }
+  return `${device} চালু করা যাচ্ছে না। অন্য অ্যাপ বা কল বন্ধ করে আবার চেষ্টা করুন।`;
+}
+
 export function captureCallMedia(video: boolean): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     return Promise.reject(new Error('এই ব্রাউজারে ক্যামেরা বা মাইক্রোফোন চালু করা যাচ্ছে না।'));
@@ -57,9 +69,7 @@ export function captureCallMedia(video: boolean): Promise<MediaStream> {
     }, (error: unknown) => {
       clearTimeout(timeout);
       if (expired) return;
-      if (error instanceof DOMException && error.name === 'NotAllowedError') {
-        reject(new Error(video ? 'ক্যামেরা ও মাইকের অনুমতি দিন।' : 'মাইকের অনুমতি দিন।'));
-      } else reject(new Error(video ? 'ক্যামেরা বা মাইক চালু হয়নি।' : 'মাইক চালু হয়নি।'));
+      reject(new Error(mediaErrorMessage(error, video)));
     });
   });
 }

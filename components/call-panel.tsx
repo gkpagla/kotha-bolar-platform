@@ -29,6 +29,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   const sessionToken = useRef(session?.access_token);
   useEffect(() => { sessionToken.current = session?.access_token; }, [session?.access_token]);
   const [incoming, setIncoming] = useState<IncomingRequest | null>(null);
+  const [prepError, setPrepError] = useState<{ id: string; message: string } | null>(null);
   const incomingId = incoming?.dispatch_id;
   const incomingExpiry = incoming?.expires_at;
   useEffect(() => {
@@ -265,7 +266,10 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     const offer = incoming;
     preparing.current = true;
     setBusy(true);
-    if (accept) setReceipt('');
+    if (accept) {
+      setReceipt('');
+      setPrepError(null);
+    }
     try {
       if (accept) {
         setStatus('ক্যামেরা ও মাইক প্রস্তুত হচ্ছে…');
@@ -296,7 +300,9 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     } catch (error) {
       stopMedia();
       setBusy(false);
-      setStatus(error instanceof Error ? error.message : 'কল গ্রহণ করা যায়নি।');
+      const message = error instanceof Error ? error.message : 'কল গ্রহণ করা যায়নি।';
+      setStatus(message);
+      if (accept) setPrepError({ id: offer.dispatch_id, message });
     } finally {
       preparing.current = false;
     }
@@ -700,6 +706,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
             {incoming.media === 'video' ? <Video className="mx-auto mb-6 h-14 w-14" /> : <Phone className="mx-auto mb-6 h-14 w-14" />}
             <h2 id="incoming-call-title" className="text-3xl font-bold">নতুন {incoming.media === 'video' ? 'ভিডিও' : 'ভয়েস'} কল</h2>
             {busy && <p role="status" className="mt-3">{status}</p>}
+            {!busy && prepError?.id === incoming.dispatch_id && <p role="alert" className="mt-3">{prepError.message}</p>}
             <div className="mt-8 grid grid-cols-2 gap-4">
               <button onClick={() => void respond(false)} disabled={busy} className="min-h-14 rounded-full bg-red-700 font-bold">কেটে দিন</button>
               <button onClick={() => { unlockRingtone(); void respond(true); }} disabled={busy} className="min-h-14 rounded-full bg-green-700 font-bold">গ্রহণ করুন</button>
