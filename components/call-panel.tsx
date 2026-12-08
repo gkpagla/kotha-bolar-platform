@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Phone, PhoneOff, Video, Mic, MicOff, VideoOff, Volume2 } from 'lucide-react';
+import { Phone, PhoneOff, Video, Mic, MicOff, VideoOff, Volume2, Flag } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { taka } from '@/lib/money';
 import { useAuth } from '@/lib/auth-context';
@@ -68,6 +68,16 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeRef = useRef(true);
+  const lastIncidentRef = useRef('');
+
+  const reportIncident = useCallback((stage: string, detail: unknown) => {
+    const message = String(detail instanceof Error ? detail.message : detail || 'অজানা সমস্যা').slice(0, 360);
+    const key = `${stage}:${message}`;
+    if (lastIncidentRef.current === key) return;
+    lastIncidentRef.current = key;
+    const body = [`স্বয়ংক্রিয় সমস্যা রিপোর্ট`, `ধাপ: ${stage}`, `ধরন: ${mediaType}`, `ভূমিকা: ${role}`, `কল: ${callId ?? requestId ?? 'নেই'}`, `বিবরণ: ${message}`, `সময়: ${new Date().toISOString()}`].join(' · ');
+    void supabase.rpc('send_support_message', { p_user_id: userId, p_kind: 'report', p_body: body }).then(() => undefined, () => undefined);
+  }, [callId, mediaType, requestId, role, userId]);
 
   const stopMedia = useCallback(() => {
     pcRef.current?.close();
@@ -133,13 +143,14 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           }
         }
       }
-    } catch {
+    } catch (error) {
+      reportIncident('কল শেষ/হিসাব', error);
       setStatus('কল বন্ধ হয়েছে। সংযোগ ফিরলে ব্যালেন্স রিফ্রেশ করুন।');
     } finally {
       setBusy(false);
       finishing.current = false;
     }
-  }, [callId, requestId, role, peerId, userId, stopMedia, onSettled]);
+  }, [callId, requestId, role, peerId, userId, stopMedia, onSettled, reportIncident]);
 
   useEffect(() => {
     activeRef.current = true;
@@ -247,6 +258,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
       setRequestId(data);
       setStatus('অনলাইন শ্রোতাদের কাছে রিকোয়েস্ট পাঠানো হয়েছে…');
     } catch (error) {
+      reportIncident('কল শুরু', error);
       stopMedia();
       setBusy(false);
       setStatus(error instanceof Error ? error.message : 'কল শুরু হয়নি।');
@@ -289,6 +301,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         setStatus(accept ? 'রিকোয়েস্টটি আর উপলব্ধ নেই।' : 'রিকোয়েস্ট বন্ধ করা হয়েছে।');
       }
     } catch (error) {
+      reportIncident('কল গ্রহণ', error);
       stopMedia();
       setBusy(false);
       setStatus(error instanceof Error ? error.message : 'কল গ্রহণ করা যায়নি।');
@@ -583,6 +596,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           void syncRemote();
         }
       } catch (error) {
+        reportIncident('কল সংযোগ', error);
         if (!stopped()) void finish(true, error instanceof Error ? error.message : 'কল সংযুক্ত হয়নি।');
       }
     }
@@ -596,7 +610,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
       leaveAgora?.();
       stopMedia();
     };
-  }, [callId, active, role, peerId, mediaType, userId, finish, stopMedia, playRemoteSound]);
+  }, [callId, active, role, peerId, mediaType, userId, finish, stopMedia, playRemoteSound, reportIncident]);
 
   const toggleMute = () => {
     const next = !muted;
@@ -611,17 +625,22 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
 
   if (role === 'caller' && !requestId && !callId) {
     return (
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button onClick={() => void startCall('audio')} disabled={busy || !rates.audio}
-          className="flex-1 rounded-xl border border-teal-100 bg-teal-50 text-teal-800 px-3 py-2 text-xs font-bold disabled:opacity-50">
-          <span className="inline-flex items-center gap-1"><Phone size={14}/> ভয়েস কল{rates.audio ? ' · ' + taka(rates.audio) + '/মিনিট' : ''}</span>
-        </button>
-        <button onClick={() => void startCall('video')} disabled={busy || !rates.video}
-          className="flex-1 rounded-xl border border-cyan-100 bg-cyan-50 text-cyan-800 px-3 py-2 text-xs font-bold disabled:opacity-50">
-          <span className="inline-flex items-center gap-1"><Video size={14}/> ভিডিও কল{rates.video ? ' · ' + taka(rates.video) + '/মিনিট' : ''}</span>
-        </button>
-        {status && <span className="w-full text-sm" role="status">{status}</span>}
-        {receipt && <p className="w-full rounded-lg bg-slate-100 px-3 py-2 text-sm">{receipt}</p>}
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        {(['audio', 'video'] as const).map(media => {
+          const Icon = media === 'audio' ? Phone : Video;
+          return (
+            <button key={media} type="button" onClick={() => void startCall(media)} disabled={busy || !rates[media]}
+              className="flex min-w-0 items-center justify-center gap-2 rounded-2xl border border-emerald-200/70 bg-gradient-to-b from-white to-emerald-50 px-2 py-3.5 text-teal-950 shadow-md disabled:opacity-50">
+              <span className="grid size-7 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700"><Icon size={14} /></span>
+              <span className="text-left leading-tight">
+                <span className="block text-[10px] font-semibold text-teal-700">{media === 'audio' ? 'ভয়েস কল' : 'ভিডিও কল'}</span>
+                <strong className="text-xs">{rates[media] ? taka(rates[media]) + '/মিনিট' : '—'}</strong>
+              </span>
+            </button>
+          );
+        })}
+        {status && <span className="col-span-2 text-sm" role="status">{status}</span>}
+        {receipt && <p className="col-span-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-teal-950">{receipt}</p>}
       </div>
     );
   }
@@ -665,13 +684,16 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           <button type="button" onClick={() => void finish(true)} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-red-700 px-4 text-sm font-bold">
             <PhoneOff size={18}/> কল শেষ
           </button>
+          <button type="button" onClick={() => { reportIncident('ব্যবহারকারীর রিপোর্ট', 'ব্যবহারকারী কল চলাকালে সমস্যা রিপোর্ট করেছেন।'); setStatus('রিপোর্ট অ্যাডমিনের কাছে পাঠানো হয়েছে।'); }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-amber-500 px-4 text-sm font-bold text-slate-950">
+            <Flag size={18}/> সমস্যা জানান
+          </button>
         </footer>
       </section>, document.body,
     );
   }
 
   return (
-    <section className="mt-3 space-y-3 rounded-2xl border border-teal-100 bg-teal-50/40 p-3">
+    <section className="mt-3 space-y-3 rounded-2xl border border-white/20 bg-teal-950/30 p-3 text-center text-teal-50">
       {incoming && role === 'listener' && !callId && typeof document !== 'undefined' && createPortal(
         <div role="dialog" aria-modal="true" aria-labelledby="incoming-call-title" className="fixed inset-0 z-[90] grid place-items-center bg-[#062C30] p-6 text-white">
           <div className="w-full max-w-sm text-center">
