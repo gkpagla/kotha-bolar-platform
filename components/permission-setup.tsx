@@ -11,6 +11,7 @@ export default function PermissionSetup() {
   const [dismissed, setDismissed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushFailed, setPushFailed] = useState(false);
+  const [locationBusy, setLocationBusy] = useState(false);
   const [shared, setShared] = useState(false);
   const [dismissedLocation, setDismissedLocation] = useState(false);
   const [message, setMessage] = useState('');
@@ -53,17 +54,36 @@ export default function PermissionSetup() {
   }
 
   function shareLocation() {
-    if (!id || !navigator.geolocation) return;
+    if (!id || locationBusy) return;
+    if (!navigator.geolocation) {
+      setMessage('এই ব্রাউজারে লোকেশন সুবিধা নেই। অন্য ফিচার ব্যবহার করতে পারবেন।');
+      return;
+    }
+    setLocationBusy(true);
+    setMessage('');
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
-      const { error } = await supabase.from('listener_work_location').upsert({
-        user_id: id,
-        latitude: Math.round(coords.latitude * 100) / 100,
-        longitude: Math.round(coords.longitude * 100) / 100,
-        shared_at: new Date().toISOString(),
-      });
-      setShared(!error);
-      setMessage(error ? 'লোকেশন সংরক্ষণ হয়নি।' : 'কাজের আনুমানিক লোকেশন শেয়ার হয়েছে।');
-    }, () => setMessage('লোকেশন শেয়ার করা হয়নি। অন্য ফিচার ব্যবহার করতে পারবেন।'), { timeout: 8000 });
+      try {
+        const { error } = await supabase.from('listener_work_location').upsert({
+          user_id: id,
+          latitude: Math.round(coords.latitude * 100) / 100,
+          longitude: Math.round(coords.longitude * 100) / 100,
+          shared_at: new Date().toISOString(),
+        });
+        if (error) throw error;
+        setShared(true);
+        setMessage('আনুমানিক লোকেশন সংরক্ষিত হয়েছে। শুধু অ্যাডমিন এটি দেখতে পারবেন।');
+      } catch (error) {
+        console.error('Listener location save failed:', error);
+        setMessage('লোকেশন পাওয়া গেছে, কিন্তু সংরক্ষণ হয়নি। আবার চেষ্টা করুন।');
+      } finally {
+        setLocationBusy(false);
+      }
+    }, (error) => {
+      setLocationBusy(false);
+      setMessage(error.code === error.PERMISSION_DENIED
+        ? 'লোকেশন অনুমতি পাওয়া যায়নি। অনুমতি ছাড়া অন্য ফিচার ব্যবহার করতে পারবেন।'
+        : 'লোকেশন পাওয়া যায়নি। আবার চেষ্টা করুন, অথবা এড়িয়ে যান।');
+    }, { timeout: 12000, maximumAge: 300000 });
   }
 
   const showPush = Boolean(id) && permission !== null && (permission !== 'granted' || pushFailed) && !dismissed;
@@ -74,8 +94,9 @@ export default function PermissionSetup() {
       <section role="dialog" aria-modal="true" aria-labelledby="push-reminder-title" className="w-full max-w-sm rounded-2xl bg-white p-5 text-slate-900">
         <h2 id="push-reminder-title" className="text-lg font-bold">নোটিফিকেশন চালু করুন</h2>
         <p className="mt-2 text-sm">{role === 'b'
-          ? 'পেজের বাইরেও কল ধরুন, আয়ের সুযোগ মিস করবেন না।'
-          : 'নতুন লাইভ চ্যাট বার্তার খবর সঙ্গে সঙ্গে পান।'}</p>
+          ? 'পেজ বন্ধ থাকলেও কলের খবর পান, দ্রুত কল ধরুন এবং আয়ের সুযোগ বাড়ান।'
+          : 'নতুন কল ও লাইভ চ্যাটের খবর দ্রুত পেতে নোটিফিকেশন চালু করুন।'}</p>
+        <p className="mt-2 text-sm text-slate-600">নোটিফিকেশন শুধু কল ও লাইভ চ্যাটের খবর পাঠাতে ব্যবহার হবে। আপনার ফোন নম্বর বা লোকেশন অন্য ব্যবহারকারীর সঙ্গে শেয়ার হবে না। অনুমতি দেওয়া ঐচ্ছিক।</p>
         {permission === 'denied' && <p className="mt-3 rounded-lg bg-slate-100 p-3 text-sm">
           ঠিকানার পাশে সাইট সেটিংস আইকনে চাপুন। তারপর <strong>Permissions → Notifications → Allow</strong> বেছে নিয়ে এখানে ফিরে আসুন।
         </p>}
@@ -88,9 +109,9 @@ export default function PermissionSetup() {
       </section>
     </div>}
     {showLocation && <section className="rounded-xl border bg-white p-3 text-sm">
-      <p>কোন এলাকা থেকে কাজ করছেন তা অ্যাডমিনকে জানাতে চাইলে আনুমানিক লোকেশন শেয়ার করুন।</p>
+      <p>কাজের এলাকা অ্যাডমিনকে জানাতে আনুমানিক লোকেশন শেয়ার করতে পারেন। এটি প্রায় ১ কিমি পর্যন্ত গোল করা হবে এবং শুধু অ্যাডমিন দেখবেন। অনুমতি ঐচ্ছিক; না দিলেও সব ফিচার ব্যবহার করতে পারবেন।</p>
       <div className="mt-2 flex gap-3">
-        <button className="font-bold text-indigo-700" onClick={shareLocation}>লোকেশন শেয়ার করুন</button>
+        <button disabled={locationBusy} className="font-bold text-indigo-700 disabled:opacity-50" onClick={shareLocation}>{locationBusy ? 'অপেক্ষা করুন…' : 'লোকেশন শেয়ার করুন'}</button>
         <button onClick={() => setDismissedLocation(true)}>এড়িয়ে যান</button>
       </div>
     </section>}
