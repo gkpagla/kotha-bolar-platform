@@ -42,6 +42,10 @@ function CashWallet() {
   const id = profile?.id;
   const listener = profile?.role === 'b';
   const [balance, setBalance] = useState<number | null>(null);
+  const [amountInput, setAmountInput] = useState('');
+  const withdrawalAmount = listener ? parseTaka(amountInput) : null;
+  const validWithdrawal = withdrawalAmount !== null && withdrawalAmount >= 10000 && withdrawalAmount <= 100000000;
+  const remaining = validWithdrawal && balance !== null ? balance - withdrawalAmount : null;
   const [requests, setRequests] = useState<Request[] | null>(null);
   const [requestsError, setRequestsError] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
@@ -137,9 +141,10 @@ function CashWallet() {
       setError(message);
       setNotice(message);
     } else {
-      setNotice('রিকোয়েস্ট অ্যাডমিনের চ্যাটে পাঠানো হয়েছে।');
+      setNotice(listener ? 'রিকোয়েস্ট পাঠানো হয়েছে। উত্তোলনের টাকা ব্যালেন্স থেকে সংরক্ষণ করা হয়েছে।' : 'রিকোয়েস্ট অ্যাডমিনের চ্যাটে পাঠানো হয়েছে।');
       attempt.current = undefined;
       form.reset();
+      setAmountInput('');
       void load();
     }
   }
@@ -226,13 +231,21 @@ function CashWallet() {
                 <button key={amount} type="button" className="min-h-9 rounded-lg bg-teal-50 px-2.5 text-xs font-bold text-teal-900"
                   onClick={event => {
                     const input = event.currentTarget.form?.elements.namedItem('amount');
-                    if (input instanceof HTMLInputElement) { input.value = String(amount); input.focus(); }
+                    setAmountInput(String(amount));
+                    if (input instanceof HTMLInputElement) input.focus();
                   }}>{count.format(amount)}৳</button>
               ))}
             </div>
           </div>
-          <input id="wallet-amount" name="amount" inputMode="decimal" required placeholder={listener ? '১০০' : '৫০'} className="min-h-11 rounded-xl border border-teal-100 bg-teal-50/50 p-2.5" />
+          <input id="wallet-amount" name="amount" inputMode="decimal" required value={amountInput} onChange={(event) => setAmountInput(event.target.value)}
+            aria-describedby={listener ? 'withdrawal-preview' : undefined} placeholder={listener ? '১০০' : '৫০'} className="min-h-11 rounded-xl border border-teal-100 bg-teal-50/50 p-2.5" />
           {listener && <>
+            <div id="withdrawal-preview" className="rounded-xl border border-teal-100 bg-teal-50/60 p-3 text-sm text-teal-950">
+              <p>রিকোয়েস্ট পাঠালে টাকা ব্যবহারযোগ্য ব্যালেন্স থেকে কেটে রাখা হবে। অ্যাডমিন বাতিল করলে ফেরত পাবেন।</p>
+              {remaining !== null && <p className={`mt-1 font-bold ${remaining < 0 ? 'text-rose-800' : ''}`}>
+                {remaining < 0 ? 'বর্তমান ব্যালেন্স এই উত্তোলনের জন্য যথেষ্ট নয়।' : `রিকোয়েস্টের পর আনুমানিক ব্যবহারযোগ্য ব্যালেন্স ${taka(remaining)}`}
+              </p>}
+            </div>
             <fieldset className="grid grid-cols-3 gap-2">
               <legend className="mb-2 text-sm font-semibold">পেমেন্ট মাধ্যম</legend>
               {[['bkash', 'বিকাশ', 'bg-pink-500'], ['nagad', 'নগদ', 'bg-orange-500'], ['rocket', 'রকেট', 'bg-purple-600']].map(([value, label, dot]) => (
