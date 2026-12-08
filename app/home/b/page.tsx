@@ -191,7 +191,7 @@ function ListenerDashboard() {
 
   return (
     <main className="serene-app min-h-screen pb-28 text-slate-800">
-      <header className="app-top-header border-b px-4 py-3">
+      <header className="app-top-header sticky top-0 z-30 border-b px-4 py-3">
         <div className="max-w-lg mx-auto flex justify-between items-center">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-gradient-to-br from-teal-500 via-emerald-500 to-cyan-600 text-white shadow-md shadow-teal-500/25">
@@ -201,7 +201,7 @@ function ListenerDashboard() {
             <h1 className="text-xl font-extrabold text-teal-900">
               অপূর্নতা
             </h1>
-            <p className="text-xs text-gray-500">Listener Dashboard</p>
+            <p className="text-xs text-gray-500">স্বাগতম, {profile?.nickname || "বন্ধু"}</p>
             </div>
           </div>
 
@@ -215,19 +215,45 @@ function ListenerDashboard() {
         </div>
       </header>
 
-      <div className="max-w-lg mx-auto px-5 pt-6 space-y-5">
-        <section>
-          <p className="text-sm text-gray-500">স্বাগতম 👋</p>
-          <h2 className="text-2xl font-bold mt-1">
-            {profile?.nickname || 'প্রিয় Listener'}
-          </h2>
-          <p className="text-sm text-gray-500 mt-1">
-            মানুষের কথা মন দিয়ে শুনুন—কথার সময় অনুযায়ী আয় করুন।
-          </p>
+      <div className="max-w-lg mx-auto px-4 pt-4 space-y-4">
+
+        <section className="rounded-[30px] bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-5 text-white shadow-xl shadow-teal-950/15">
+          <div className="flex flex-col items-center text-center">
+            <div className="relative mb-3 grid size-16 place-items-center rounded-2xl bg-gradient-to-br from-emerald-300 to-cyan-400 text-teal-950">
+              {isOnline && !isBusy && <span className="absolute inset-0 rounded-2xl border border-emerald-200 motion-safe:animate-ping" />}
+              <PhoneIncoming size={28} />
+            </div>
+            <h2 className="text-xl font-bold">নতুন কল</h2>
+            <p className="mt-1 text-sm text-teal-100">কল গ্রহণ করে কথা বলুন। সময় অনুযায়ী আয় জমবে।</p>
+          </div>
+          {profile?.id && <CallPanel role="listener" userId={profile.id} onSettled={refreshCallData} />}
+          <section className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t border-white/20 pt-4">
+            <div className="flex items-center justify-between gap-1">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold leading-tight">শ্রোতার অবস্থা</h3>
+                <p className="mt-1 text-xs text-teal-100">অনলাইন হয়ে কলের অপেক্ষায় থাকুন</p>
+              </div>
+              <CircleDot size={19} className={`shrink-0 ${isBusy ? 'text-amber-500' : isOnline ? 'text-emerald-500' : 'text-gray-400'}`} />
+            </div>
+            <p className={`row-start-2 text-xs font-bold leading-snug ${
+              isBusy ? 'text-amber-200' : isOnline ? 'text-emerald-200' : 'text-slate-200'
+            }`}>
+              {statusLoading ? 'লোড হচ্ছে...' :
+                isBusy ? 'Busy – কলে আছেন' :
+                isOnline ? (presenceFresh ? 'অনলাইন — কলের অপেক্ষায় আছেন' : 'সংযোগ যাচাই হচ্ছে। কল পেতে এই পেজটি খোলা রাখুন।') :
+                'অফলাইন — এখন কল আসবে না'}
+            </p>
+            <button onClick={toggleOnline} disabled={statusLoading || isBusy}
+              className={`col-start-2 row-span-2 row-start-1 flex min-h-11 items-center justify-center gap-1 rounded-xl px-2 py-2 text-xs font-bold text-white disabled:opacity-50 ${isOnline ? 'bg-teal-800' : 'bg-green-600'}`}>
+              <Power size={15} />
+              {statusLoading ? 'অপেক্ষা করুন...' : isOnline ? 'Go Offline' : 'Go Online'}
+            </button>
+            {statusError && <p className="mt-2 text-[10px] text-red-500">{statusError}</p>}
+          </section>
         </section>
 
         {/* Wallet */}
-        <section className="grid grid-cols-[0.95fr_1.05fr] items-stretch gap-3 rounded-[30px] border border-teal-300/20 bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-4 text-white shadow-[0_24px_48px_-12px_rgba(6,44,48,0.3)] sm:p-6">
+        <section className="rounded-[28px] border border-teal-100 bg-white p-5 text-teal-950 shadow-sm">
           <div className="min-w-0">
             <div className="flex items-center justify-between gap-1">
               <span className="inline-flex min-w-0 items-center gap-2 text-xs font-medium leading-tight">
@@ -240,71 +266,35 @@ function ListenerDashboard() {
             </h2>
             {error && <p className="mt-2 text-xs">{error}</p>}
             <button onClick={loadWallet} disabled={loading}
-              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-white/20 px-3 py-2 text-xs">
+              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-teal-50 px-3 py-2 text-xs">
               <RefreshCw size={14} /> রিফ্রেশ
             </button>
           </div>
-
-          <section className="min-w-0 rounded-2xl bg-white p-3 text-gray-900 shadow-sm sm:p-4">
-            <div className="flex items-center justify-between gap-1">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold leading-tight">শ্রোতার অবস্থা</h3>
-                <p className="mt-1 text-[10px] leading-tight text-gray-500">অনলাইন হয়ে কলের অপেক্ষায় থাকুন</p>
+          <div className="mt-4 border-t border-teal-100 pt-4">
+            <h3 className="flex items-center gap-2 text-sm font-bold"><TrendingUp size={16} /> আয়ের হার</h3>
+            {listenerRates ? (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <p className="rounded-2xl bg-teal-50 p-3 text-sm">অডিও <strong className="block">{taka(listenerRates.audio)}/মিনিট</strong></p>
+                <p className="rounded-2xl bg-cyan-50 p-3 text-sm">ভিডিও <strong className="block">{taka(listenerRates.video)}/মিনিট</strong></p>
               </div>
-              <CircleDot size={19} className={`shrink-0 ${isBusy ? 'text-amber-500' : isOnline ? 'text-emerald-500' : 'text-gray-400'}`} />
-            </div>
-            <p className={`mt-3 text-xs font-bold leading-snug ${
-              isBusy ? 'text-amber-700' : isOnline ? 'text-emerald-700' : 'text-gray-500'
-            }`}>
-              {statusLoading ? 'লোড হচ্ছে...' :
-                isBusy ? 'Busy – কলে আছেন' :
-                isOnline ? (presenceFresh ? 'অনলাইন — কলের অপেক্ষায় আছেন' : 'সংযোগ যাচাই হচ্ছে। কল পেতে এই পেজটি খোলা রাখুন।') :
-                'অফলাইন — এখন কল আসবে না'}
-            </p>
-            <button onClick={toggleOnline} disabled={statusLoading || isBusy}
-              className={`mt-3 flex min-h-10 w-full items-center justify-center gap-1 rounded-xl px-2 py-2 text-xs font-bold text-white disabled:opacity-50 ${isOnline ? 'bg-gray-600' : 'bg-green-600'}`}>
-              <Power size={15} />
-              {statusLoading ? 'অপেক্ষা করুন...' : isOnline ? 'Go Offline' : 'Go Online'}
-            </button>
-            {statusError && <p className="mt-2 text-[10px] text-red-500">{statusError}</p>}
-          </section>
-        </section>
-
-        {/* Incoming calls */}
-        <section className="rounded-[26px] border border-teal-100 bg-white/95 p-5 shadow-[0_8px_30px_rgba(13,148,136,0.06)] backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <PhoneIncoming className="text-teal-700" size={25} />
-            <div>
-              <h3 className="text-sm font-bold">নতুন কল</h3>
-              <p className="mt-1 text-xs text-gray-500">কলটি গ্রহণ করে কথা বলুন—সময় অনুযায়ী আয় জমবে।</p>
-            </div>
-          </div>
-          {profile?.id && <CallPanel role="listener" userId={profile.id} onSettled={refreshCallData} />}
-        </section>
-
-        {/* Earning rate */}
-        <section className="bg-white/95 rounded-[26px] p-4 border border-teal-100 flex items-center gap-4 shadow-[0_8px_30px_rgba(13,148,136,0.06)]">
-          <div className="bg-teal-50 p-3 rounded-xl text-teal-700">
-            <TrendingUp size={26} />
-          </div>
-          <div>
-            <h3 className="font-bold text-sm">আয়ের হার</h3>
-            <p className="text-xs text-gray-500 mt-1">
-              {listenerRates
-                ? <>অডিও {taka(listenerRates.audio)}/মিনিট · ভিডিও {taka(listenerRates.video)}/মিনিট
-                  <span className="block mt-1 text-[11px]">আপনার আয় কথার সময় অনুযায়ী প্রতি সেকেন্ডে জমা হবে।</span></>
-                : 'আয়ের হার লোড হচ্ছে…'}
-            </p>
+            ) : <p className="mt-2 text-sm">আয়ের হার লোড হচ্ছে…</p>}
+            <p className="mt-2 text-xs text-slate-600">কথার সময় অনুযায়ী প্রতি সেকেন্ডে আয় জমবে।</p>
           </div>
         </section>
 
         {/* Menu */}
         <section className="grid grid-cols-2 gap-3">
-          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+          <Link href="/wallet#money-request" className="rounded-[24px] border border-teal-100 bg-teal-50 p-4 font-bold text-teal-950">
+            <Banknote className="mb-2 text-teal-700" size={22} /> টাকা উত্তোলন
+          </Link>
+          <Link href="/support" className="rounded-[24px] border border-teal-100 bg-teal-50 p-4 font-bold text-teal-950">
+            <Headphones className="mb-2 text-teal-700" size={22} /> লাইভ চ্যাট
+          </Link>
+          <Link href="/wallet" className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
             <Wallet className="text-teal-700 mb-3" size={25} />
-            <h3 className="font-bold text-sm">আমার Wallet</h3>
+            <h3 className="font-bold text-sm">আমার ওয়ালেট</h3>
             <p className="text-xs text-gray-500 mt-1">টাকা ও ব্যালেন্স</p>
-          </div>
+          </Link>
 
           <Link href="/wallet#earnings" className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
             <History className="text-teal-700 mb-3" size={25} />
@@ -312,13 +302,13 @@ function ListenerDashboard() {
             <p className="text-xs text-gray-500 mt-1">কলের সময় ও জমা টাকা</p>
           </Link>
 
-          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+          <Link href="/profile" className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
             <User className="text-teal-700 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার প্রোফাইল</h3>
             <p className="text-xs text-gray-500 mt-1">
               ফোন নম্বর গোপন রাখা হয়েছে
             </p>
-          </div>
+          </Link>
 
           <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
             <ShieldCheck className="text-teal-700 mb-3" size={25} />

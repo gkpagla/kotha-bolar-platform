@@ -2,9 +2,10 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
   Banknote, Headphones, Wallet, History, Gift, LogOut,
-  RefreshCw, Phone, User, ShieldCheck, Clock,
+  RefreshCw, User, ShieldCheck, Clock,
   Circle, Users
 } from 'lucide-react';
 
@@ -138,7 +139,7 @@ function DashboardContent() {
 
   return (
     <main className="serene-app min-h-screen pb-28 text-slate-800">
-      <header className="app-top-header border-b px-4 py-3">
+      <header className="app-top-header sticky top-0 z-30 border-b px-4 py-3">
         <div className="max-w-lg mx-auto flex justify-between items-center">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-gradient-to-br from-teal-500 via-emerald-500 to-cyan-600 text-white shadow-md shadow-teal-500/25">
@@ -148,9 +149,7 @@ function DashboardContent() {
             <h1 className="text-xl font-extrabold text-teal-900">
               অপূর্নতা
             </h1>
-            <p className="text-xs text-gray-500">
-              আপনার কথা, আপনার পছন্দ
-            </p>
+            <p className="text-xs text-gray-500">স্বাগতম, {profile?.nickname || "বন্ধু"}</p>
             </div>
           </div>
 
@@ -162,15 +161,81 @@ function DashboardContent() {
         </div>
       </header>
 
-      <div className="max-w-lg mx-auto px-5 pt-6 space-y-5">
-        <section>
-          <p className="text-sm text-gray-500">আসসালামু আলাইকুম 👋</p>
-          <h2 className="text-2xl font-bold mt-1">
-            স্বাগতম, {profile?.nickname || 'বন্ধু'}
-          </h2>
-          <p className="text-sm text-gray-500 mt-1">
-            আজ কারো সঙ্গে কথা বলবেন?
-          </p>
+      <div className="max-w-lg mx-auto px-4 pt-4 space-y-4">
+
+        {/* ONLINE LISTENERS */}
+        <section className="rounded-[30px] bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-5 text-white shadow-xl shadow-teal-950/15">
+          <div className="flex justify-between items-center">
+            <div className="flex items-center gap-3">
+              <div className="bg-teal-50 p-3 rounded-xl text-teal-700">
+                <Headphones size={26} />
+              </div>
+              <div>
+                <h3 className="font-bold">কথা বলার সঙ্গী খুঁজুন</h3>
+                <p className="text-xs text-teal-100 mt-1">
+                  Online Listener: {listeners.length} জন
+                </p>
+              </div>
+            </div>
+
+            <button onClick={loadListeners}
+              disabled={listenerLoading}
+              className="p-2 rounded-xl bg-teal-50 text-teal-700"
+              aria-label="Refresh listeners">
+              <RefreshCw size={19}
+                className={listenerLoading ? 'animate-spin' : ''} />
+            </button>
+          </div>
+
+          {profile?.id && <CallPanel role="caller" userId={profile.id} onSettled={refreshDashboard} />}
+
+        </section>
+
+        <section className="rounded-[26px] border border-teal-100 bg-white p-4">
+          <h2 className="font-bold">শ্রোতার তালিকা</h2>
+          {listenerLoading ? (
+            <p className="text-center text-sm text-gray-500 py-6">
+              Listener খোঁজা হচ্ছে...
+            </p>
+          ) : listenerError ? (
+            <p className="text-center text-sm text-red-500 py-6">
+              {listenerError}
+            </p>
+          ) : listeners.length === 0 ? (
+            <div className="text-center py-7">
+              <Users size={32} className="mx-auto text-gray-300 mb-2" />
+              <p className="text-sm font-medium text-gray-600">
+                এই মুহূর্তে কোনো Listener Online নেই।
+              </p>
+              <p className="text-xs text-gray-400 mt-1">
+                Listener Online হলে এখানে দেখা যাবে।
+              </p>
+            </div>
+          ) : (
+            <div className="mt-5 space-y-3">
+              {listeners.map(listener => (
+                <div key={listener.id}
+                  className="flex items-center justify-between border border-gray-100 rounded-xl p-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-400 flex items-center justify-center text-white font-bold shadow-sm">
+                      {listener.nickname?.charAt(0) || 'L'}
+                    </div>
+                    <div>
+                      <p className="font-bold text-sm">
+                        {listener.nickname || 'Listener'}
+                      </p>
+                      <p className={`text-xs flex items-center gap-1 mt-1 ${listener.is_busy ? 'text-amber-600' : 'text-emerald-700'}`}>
+                        <Circle size={8} fill="currentColor" />
+                        {listener.is_busy ? 'Busy' : 'Online'}
+                      </p>
+                    </div>
+                  </div>
+
+
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="rounded-[30px] border border-teal-300/20 p-6 text-white bg-gradient-to-br from-[#0b6866] via-[#0b7f79] to-[#13a99b] shadow-[0_24px_48px_-12px_rgba(6,44,48,0.28)]">
@@ -243,97 +308,32 @@ function DashboardContent() {
           </p>
         </section>
 
-        {/* ONLINE LISTENERS */}
-        <section className="bg-white/95 backdrop-blur-md rounded-[26px] p-5 border border-teal-100 shadow-[0_8px_30px_rgba(13,148,136,0.06)]">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-3">
-              <div className="bg-teal-50 p-3 rounded-xl text-teal-700">
-                <Headphones size={26} />
-              </div>
-              <div>
-                <h3 className="font-bold">কথা বলার সঙ্গী খুঁজুন</h3>
-                <p className="text-xs text-gray-500 mt-1">
-                  Online Listener: {listeners.length} জন
-                </p>
-              </div>
-            </div>
-
-            <button onClick={loadListeners}
-              disabled={listenerLoading}
-              className="p-2 rounded-xl bg-teal-50 text-teal-700"
-              aria-label="Refresh listeners">
-              <RefreshCw size={19}
-                className={listenerLoading ? 'animate-spin' : ''} />
-            </button>
-          </div>
-
-          {profile?.id && <CallPanel role="caller" userId={profile.id} onSettled={refreshDashboard} />}
-
-          {listenerLoading ? (
-            <p className="text-center text-sm text-gray-500 py-6">
-              Listener খোঁজা হচ্ছে...
-            </p>
-          ) : listenerError ? (
-            <p className="text-center text-sm text-red-500 py-6">
-              {listenerError}
-            </p>
-          ) : listeners.length === 0 ? (
-            <div className="text-center py-7">
-              <Users size={32} className="mx-auto text-gray-300 mb-2" />
-              <p className="text-sm font-medium text-gray-600">
-                এই মুহূর্তে কোনো Listener Online নেই।
-              </p>
-              <p className="text-xs text-gray-400 mt-1">
-                Listener Online হলে এখানে দেখা যাবে।
-              </p>
-            </div>
-          ) : (
-            <div className="mt-5 space-y-3">
-              {listeners.map(listener => (
-                <div key={listener.id}
-                  className="flex items-center justify-between border border-gray-100 rounded-xl p-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-400 flex items-center justify-center text-white font-bold shadow-sm">
-                      {listener.nickname?.charAt(0) || 'L'}
-                    </div>
-                    <div>
-                      <p className="font-bold text-sm">
-                        {listener.nickname || 'Listener'}
-                      </p>
-                      <p className={`text-xs flex items-center gap-1 mt-1 ${listener.is_busy ? 'text-amber-600' : 'text-emerald-700'}`}>
-                        <Circle size={8} fill="currentColor" />
-                        {listener.is_busy ? 'Busy' : 'Online'}
-                      </p>
-                    </div>
-                  </div>
-
-
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
         <section className="grid grid-cols-2 gap-3">
-          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+          <Link href="/wallet#money-request" className="rounded-[24px] border border-teal-100 bg-teal-50 p-4 font-bold text-teal-950">
+            <Banknote className="mb-2 text-teal-700" size={22} /> টাকা যোগ করুন
+          </Link>
+          <Link href="/support" className="rounded-[24px] border border-teal-100 bg-teal-50 p-4 font-bold text-teal-950">
+            <Headphones className="mb-2 text-teal-700" size={22} /> লাইভ চ্যাট
+          </Link>
+          <Link href="/wallet" className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
             <Wallet className="text-teal-700 mb-3" size={25} />
-            <h3 className="font-bold text-sm">আমার Wallet</h3>
+            <h3 className="font-bold text-sm">আমার ওয়ালেট</h3>
             <p className="text-xs text-gray-500 mt-1">টাকা ও লেনদেন</p>
-          </div>
+          </Link>
 
-          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+          <Link href="/wallet#transactions" className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
             <History className="text-teal-700 mb-3" size={25} />
-            <h3 className="font-bold text-sm">কল হিস্ট্রি</h3>
+            <h3 className="font-bold text-sm">সাম্প্রতিক লেনদেন</h3>
             <p className="text-xs text-gray-500 mt-1">পূর্বের কলের তথ্য</p>
-          </div>
+          </Link>
 
-          <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
+          <Link href="/profile" className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
             <User className="text-teal-700 mb-3" size={25} />
             <h3 className="font-bold text-sm">আমার প্রোফাইল</h3>
             <p className="text-xs text-gray-500 mt-1">
               ফোন নম্বর গোপন রাখা হয়েছে
             </p>
-          </div>
+          </Link>
 
           <div className="bg-white/95 rounded-[24px] p-4 border border-teal-100 shadow-sm">
             <ShieldCheck className="text-teal-700 mb-3" size={25} />

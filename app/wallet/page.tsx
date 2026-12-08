@@ -161,7 +161,7 @@ function CashWallet() {
           })}</ul>}
         </section>}
         {loadError && <p role="alert" className="text-sm text-rose-800">ওয়ালেটের তথ্য লোড করা যায়নি। <button className="underline" onClick={() => void load()}>আবার চেষ্টা করুন</button></p>}
-        <form onSubmit={submit} className="grid gap-3 rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
+        <form id="money-request" onSubmit={submit} className="grid gap-3 rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
           <h2 className="text-lg font-bold">{listener ? 'টাকা উত্তোলন' : 'টাকা যোগ করুন'}</h2>
           <label className="grid gap-1 text-sm">পরিমাণ (টাকা)
             <input name="amount" inputMode="decimal" required placeholder={listener ? '১০০' : '৫০'} className="rounded-lg border p-2.5" />
@@ -188,7 +188,7 @@ function CashWallet() {
               {request.ref && <p className="text-slate-600">TrxID {request.ref}</p>}
             </li>)}</ul>}
         </section>
-        <section className="rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
+        <section id="transactions" className="rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
           <h2 className="font-bold">সাম্প্রতিক লেনদেন</h2>
           {ledger.length === 0 ? <p className="mt-2 text-sm text-slate-600">কোনো লেনদেন নেই।</p> :
             <ul className="divide-y">{ledger.map((entry) => <li key={entry.id} className="flex justify-between gap-2 py-3 text-sm">

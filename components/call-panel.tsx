@@ -671,7 +671,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   }
 
   return (
-    <section className="mt-3 space-y-3 rounded-2xl border border-teal-100 bg-teal-50/40 p-3">
+    <section className="mt-3 space-y-3 rounded-2xl border border-white/20 bg-teal-950/30 p-3 text-center text-teal-50">
       {incoming && role === 'listener' && !callId && typeof document !== 'undefined' && createPortal(
         <div role="dialog" aria-modal="true" aria-labelledby="incoming-call-title" className="fixed inset-0 z-[90] grid place-items-center bg-[#062C30] p-6 text-white">
           <div className="w-full max-w-sm text-center">
