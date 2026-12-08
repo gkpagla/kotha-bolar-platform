@@ -7,10 +7,12 @@ import { supabase } from '@/lib/supabase';
 import { taka } from '@/lib/money';
 import { useAuth } from '@/lib/auth-context';
 import { captureCallMedia, loadCallIceServers } from '@/lib/call-media';
+import { ringIncomingCall, unlockRingtone } from '@/lib/web-push';
 
 type CallRole = 'caller' | 'listener';
 type IncomingRequest = {
   dispatch_id: string;
+  expires_at: string;
   caller_id: string;
   media: 'audio' | 'video';
 };
@@ -26,6 +28,22 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   const sessionToken = useRef(session?.access_token);
   useEffect(() => { sessionToken.current = session?.access_token; }, [session?.access_token]);
   const [incoming, setIncoming] = useState<IncomingRequest | null>(null);
+  const incomingId = incoming?.dispatch_id;
+  const incomingExpiry = incoming?.expires_at;
+  useEffect(() => {
+    if (!incomingId) return;
+    const stop = ringIncomingCall();
+    const timeout = setTimeout(() => setIncoming((current) => current?.dispatch_id === incomingId ? null : current),
+      Math.max(0, Date.parse(incomingExpiry ?? '') - Date.now()));
+    return () => {
+      stop();
+      clearTimeout(timeout);
+      if ('serviceWorker' in navigator) void navigator.serviceWorker.getRegistration().then(async (worker) => {
+        const notices = await worker?.getNotifications({ tag: incomingId });
+        notices?.forEach((notice) => notice.close());
+      }).catch(() => undefined);
+    };
+  }, [incomingId, incomingExpiry]);
   const [requestId, setRequestId] = useState<string | null>(null);
   const [peerId, setPeerId] = useState<string | null>(null);
   const [rates, setRates] = useState<Record<string, number>>({});
@@ -654,16 +672,18 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
 
   return (
     <section className="mt-3 space-y-3 rounded-xl border bg-white p-3">
-      {incoming && role === 'listener' && !callId && (
-        <div>
-          <p className="text-sm font-semibold">নতুন {incoming.media === 'video' ? 'ভিডিও' : 'ভয়েস'} কল</p>
-          <div className="mt-2 flex gap-2">
-            <button onClick={() => void respond(true)} disabled={busy}
-              className="min-h-11 flex-1 rounded-lg bg-green-700 text-sm font-bold text-white">গ্রহণ</button>
-            <button onClick={() => void respond(false)} disabled={busy}
-              className="min-h-11 flex-1 rounded-lg bg-gray-200 text-sm font-bold text-gray-700">বাতিল</button>
+      {incoming && role === 'listener' && !callId && typeof document !== 'undefined' && createPortal(
+        <div role="dialog" aria-modal="true" aria-labelledby="incoming-call-title" className="fixed inset-0 z-[90] grid place-items-center bg-slate-950 p-6 text-white">
+          <div className="w-full max-w-sm text-center">
+            {incoming.media === 'video' ? <Video className="mx-auto mb-6 h-14 w-14" /> : <Phone className="mx-auto mb-6 h-14 w-14" />}
+            <h2 id="incoming-call-title" className="text-3xl font-bold">নতুন {incoming.media === 'video' ? 'ভিডিও' : 'ভয়েস'} কল</h2>
+            {busy && <p role="status" className="mt-3">{status}</p>}
+            <div className="mt-8 grid grid-cols-2 gap-4">
+              <button onClick={() => void respond(false)} disabled={busy} className="min-h-14 rounded-full bg-red-700 font-bold">কেটে দিন</button>
+              <button onClick={() => { unlockRingtone(); void respond(true); }} disabled={busy} className="min-h-14 rounded-full bg-green-700 font-bold">গ্রহণ করুন</button>
+            </div>
           </div>
-        </div>
+        </div>, document.body,
       )}
       <p role="status" className="text-sm font-medium">{status || 'নতুন কলের অপেক্ষায়'}</p>
       {!active && requestId && (

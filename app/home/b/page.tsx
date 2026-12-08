@@ -15,6 +15,7 @@ import { taka } from '@/lib/money';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import CallPanel from '@/components/call-panel';
+import { registerCallPush, unlockRingtone } from '@/lib/web-push';
 
 function ListenerDashboard() {
   const { profile, signOut } = useAuth();
@@ -139,6 +140,14 @@ function ListenerDashboard() {
     setStatusError('');
 
     const nextStatus = !isOnline;
+    if (nextStatus) {
+      unlockRingtone();
+      if (!await registerCallPush(true).catch(() => false)) {
+        setStatusError('অনলাইন হতে এই সাইটের কল নোটিফিকেশনের অনুমতি দিন।');
+        setStatusLoading(false);
+        return;
+      }
+    }
 
     const { error } = await supabase
       .from('presence')

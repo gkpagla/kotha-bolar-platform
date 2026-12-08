@@ -2,6 +2,7 @@ import './globals.css';
 import type { Metadata } from 'next';
 import { AuthProvider } from '@/lib/auth-context';
 import { ServiceWorkerRegistrar } from '@/components/service-worker-registrar';
+import PermissionSetup from '@/components/permission-setup';
 
 export const metadata: Metadata = {
   title: 'অপূর্নতা',
@@ -41,7 +42,7 @@ export default function RootLayout({
         className="bg-background text-foreground antialiased"
         style={{ fontFamily: "'Noto Sans Bengali', sans-serif" }}
       >
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider><PermissionSetup />{children}</AuthProvider>
         <ServiceWorkerRegistrar />
       </body>
     </html>

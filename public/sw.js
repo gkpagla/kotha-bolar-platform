@@ -28,7 +28,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response.ok && url.origin === self.location.origin) {
+        if (response.ok && url.origin === self.location.origin && !url.pathname.startsWith('/api/')) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
         }
@@ -36,4 +36,27 @@ self.addEventListener('fetch', (event) => {
       })
       .catch(() => caches.match(request).then((cached) => cached || caches.match('/')))
   );
+});
+
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+  let data;
+  try { data = event.data.json(); } catch { return; }
+  if (!['/home/b', '/support'].includes(data.url)) return;
+  event.waitUntil(self.registration.showNotification(data.title, {
+    body: data.body, tag: data.tag, data: { url: data.url },
+    icon: '/icon.svg', vibrate: data.url === '/home/b' ? [300, 150, 300] : undefined,
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  const path = event.notification.data?.url;
+  event.notification.close();
+  if (!['/home/b', '/support'].includes(path)) return;
+  const target = new URL(path, self.location.origin).href;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
+    const existing = clients.find((client) => client.url === target);
+    if (existing) return existing.focus();
+    return self.clients.openWindow(target);
+  }));
 });

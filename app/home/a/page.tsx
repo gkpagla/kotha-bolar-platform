@@ -91,48 +91,11 @@ function DashboardContent() {
 
   const loadListeners = useCallback(async () => {
     if (!profile?.id) return;
-
     setListenerLoading(true);
     setListenerError('');
-
-    // প্রথমে Online এবং Not Busy Group B খুঁজুন
-    const { data: presenceData, error: presenceError } = await supabase
-      .from('presence')
-      .select('user_id, is_busy')
-      .eq('is_online', true)
-      .gt('last_seen', new Date(Date.now() - 75_000).toISOString());
-
-    if (presenceError) {
-      console.error('Presence error:', presenceError);
-      setListenerError('Listener তালিকা লোড করা যায়নি।');
-      setListeners([]);
-      setListenerLoading(false);
-      return;
-    }
-
-    const userIds = (presenceData || []).map(item => item.user_id);
-    const busyIds = new Set((presenceData || []).filter(item => item.is_busy).map(item => item.user_id));
-
-    if (userIds.length === 0) {
-      setListeners([]);
-      setListenerLoading(false);
-      return;
-    }
-
-    // শুধু Group B প্রোফাইল দেখান
-    const { data: profileData, error: profileError } = await supabase
-      .from('public_listener_profiles')
-      .select('id, nickname, avatar_url')
-      .in('id', userIds);
-
-    if (profileError) {
-      console.error('Profile error:', profileError);
-      setListenerError('Listener প্রোফাইল লোড করা যায়নি।');
-      setListeners([]);
-    } else {
-      setListeners((profileData || []).map(item => ({ ...item, is_busy: busyIds.has(item.id) })));
-    }
-
+    const { data, error } = await supabase.rpc('online_listeners');
+    if (error) setListenerError('Listener তালিকা লোড করা যায়নি।');
+    setListeners(Array.isArray(data) ? data : []);
     setListenerLoading(false);
   }, [profile?.id]);
 
