@@ -1,16 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { registerCallPush, supportsPush, unlockRingtone } from '@/lib/web-push';
 
 export default function PermissionSetup() {
   const { profile } = useAuth();
-  const pathname = usePathname();
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFailed, setPushFailed] = useState(false);
   const [shared, setShared] = useState(false);
   const [dismissedLocation, setDismissedLocation] = useState(false);
   const [message, setMessage] = useState('');
@@ -18,9 +18,14 @@ export default function PermissionSetup() {
   const role = profile?.role;
 
   useEffect(() => {
-    if (!supportsPush()) return;
+    setDismissed(false);
+    setPushFailed(false);
+    if (!id || !supportsPush()) {
+      setPermission(null);
+      return;
+    }
     setPermission(Notification.permission);
-    if (id && Notification.permission === 'granted') void registerCallPush().catch(() => false);
+    if (Notification.permission === 'granted') void registerCallPush().catch(() => false);
   }, [id]);
 
   useEffect(() => {
@@ -32,18 +37,18 @@ export default function PermissionSetup() {
   }, [id, role]);
 
   async function enablePush() {
+    if (!id || pushBusy) return;
+    setPushBusy(true);
+    setPushFailed(false);
     unlockRingtone();
     try {
-      if (!id) {
-        await Notification.requestPermission();
-        return;
-      }
       const ready = await registerCallPush(true);
-      if (!ready) setMessage('নোটিফিকেশন চালু হয়নি। ব্রাউজারের অনুমতি দেখে আবার চেষ্টা করুন।');
+      setPushFailed(!ready);
     } catch {
-      setMessage('নোটিফিকেশন চালু হয়নি। আবার চেষ্টা করুন।');
+      setPushFailed(true);
     } finally {
       setPermission(Notification.permission);
+      setPushBusy(false);
     }
   }
 
@@ -61,19 +66,27 @@ export default function PermissionSetup() {
     }, () => setMessage('লোকেশন শেয়ার করা হয়নি। অন্য ফিচার ব্যবহার করতে পারবেন।'), { timeout: 8000 });
   }
 
-  const showPush = pathname !== '/home/b' && permission !== null && permission !== 'granted' && !dismissed;
+  const showPush = Boolean(id) && permission !== null && (permission !== 'granted' || pushFailed) && !dismissed;
   const showLocation = role === 'b' && !shared && !dismissedLocation;
   if (!showPush && !showLocation && !message) return null;
   return <aside className="mx-auto max-w-lg space-y-2 px-4 pt-3">
-    {showPush && <section className="rounded-xl border bg-white p-3 text-sm">
-      <p>{permission === 'denied'
-        ? 'ব্রাউজারের সাইট সেটিংস থেকে Notifications অনুমতি দিন। শ্রোতা অনলাইন হতে কলের অনুমতি প্রয়োজন।'
-        : 'কল এবং লাইভ চ্যাটের বার্তা পেতে নোটিফিকেশন চালু করুন।'}</p>
-      <div className="mt-2 flex gap-3">
-        {permission !== 'denied' && <button className="font-bold text-indigo-700" onClick={() => void enablePush()}>অনুমতি দিন</button>}
-        <button onClick={() => setDismissed(true)}>পরে</button>
-      </div>
-    </section>}
+    {showPush && <div className="fixed inset-0 z-[85] grid place-items-center bg-black/60 p-4">
+      <section role="dialog" aria-modal="true" aria-labelledby="push-reminder-title" className="w-full max-w-sm rounded-2xl bg-white p-5 text-slate-900">
+        <h2 id="push-reminder-title" className="text-lg font-bold">নোটিফিকেশন চালু করুন</h2>
+        <p className="mt-2 text-sm">{role === 'b'
+          ? 'পেজের বাইরেও কল ধরুন, আয়ের সুযোগ মিস করবেন না।'
+          : 'নতুন লাইভ চ্যাট বার্তার খবর সঙ্গে সঙ্গে পান।'}</p>
+        {permission === 'denied' && <p className="mt-3 rounded-lg bg-slate-100 p-3 text-sm">
+          ঠিকানার পাশে সাইট সেটিংস আইকনে চাপুন। তারপর <strong>Permissions → Notifications → Allow</strong> বেছে নিয়ে এখানে ফিরে আসুন।
+        </p>}
+        {pushFailed && permission !== 'denied' && <p role="status" className="mt-2 text-sm text-rose-800">সেটআপ সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।</p>}
+        <div className="mt-4 flex justify-end gap-3">
+          <button type="button" disabled={pushBusy} className="min-h-11 px-3" onClick={() => setDismissed(true)}>পরে</button>
+          <button type="button" disabled={pushBusy} className="min-h-11 rounded-lg bg-indigo-700 px-3 font-bold text-white disabled:opacity-50"
+            onClick={() => void enablePush()}>{pushBusy ? 'অপেক্ষা করুন…' : permission === 'denied' ? 'আবার যাচাই করুন' : 'চালু করুন'}</button>
+        </div>
+      </section>
+    </div>}
     {showLocation && <section className="rounded-xl border bg-white p-3 text-sm">
       <p>কোন এলাকা থেকে কাজ করছেন তা অ্যাডমিনকে জানাতে চাইলে আনুমানিক লোকেশন শেয়ার করুন।</p>
       <div className="mt-2 flex gap-3">

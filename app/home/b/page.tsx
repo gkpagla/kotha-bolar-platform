@@ -15,7 +15,7 @@ import { taka } from '@/lib/money';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import CallPanel from '@/components/call-panel';
-import { registerCallPush, supportsPush, unlockRingtone } from '@/lib/web-push';
+import { unlockRingtone } from '@/lib/web-push';
 
 function ListenerDashboard() {
   const { profile, signOut } = useAuth();
@@ -30,8 +30,6 @@ function ListenerDashboard() {
   const [isBusy, setIsBusy] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState('');
-  const [notificationPrompt, setNotificationPrompt] = useState<'ask' | 'blocked' | 'unsupported' | 'retry' | null>(null);
-  const [pushReady, setPushReady] = useState(false);
 
   const loadWallet = useCallback(async () => {
     if (!profile?.id) return;
@@ -135,33 +133,14 @@ function ListenerDashboard() {
     return () => { void supabase.removeChannel(channel); };
   }, [profile?.id]);
 
-  const toggleOnline = async (choice?: 'allow' | 'skip') => {
+  const toggleOnline = async () => {
     if (!profile?.id || statusLoading || isBusy) return;
-
-    const nextStatus = choice ? true : !isOnline;
-    if (nextStatus && !choice) {
-      if (!supportsPush()) { setNotificationPrompt('unsupported'); return; }
-      if (Notification.permission === 'denied') { setNotificationPrompt('blocked'); return; }
-      if (Notification.permission === 'default') { setNotificationPrompt('ask'); return; }
-    }
 
     setStatusLoading(true);
     setStatusError('');
 
-    if (nextStatus) {
-      unlockRingtone();
-      if (choice !== 'skip') {
-        const registered = await registerCallPush(true).catch(() => false);
-        setPushReady(registered);
-        if (!registered) {
-          setNotificationPrompt(Notification.permission === 'denied' ? 'blocked'
-            : Notification.permission === 'default' ? 'ask' : 'retry');
-          setStatusLoading(false);
-          return;
-        }
-      }
-    }
-    setNotificationPrompt(null);
+    const nextStatus = !isOnline;
+    if (nextStatus) unlockRingtone();
 
     const { error } = await supabase
       .from('presence')
@@ -285,7 +264,7 @@ function ListenerDashboard() {
             </p>
 
             <button
-              onClick={() => void toggleOnline()}
+              onClick={toggleOnline}
               disabled={statusLoading || isBusy}
               className={`mt-4 w-full py-3 rounded-xl text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50 ${
                 isOnline ? 'bg-gray-600' : 'bg-green-600'
@@ -299,46 +278,8 @@ function ListenerDashboard() {
             {statusError && (
               <p className="text-xs text-red-500 mt-3">{statusError}</p>
             )}
-            {isOnline && !pushReady && (
-              <button type="button" onClick={() => setNotificationPrompt(!supportsPush() ? 'unsupported'
-                : Notification.permission === 'denied' ? 'blocked' : 'ask')}
-                className="mt-3 text-sm font-semibold text-indigo-700 underline">
-                পেজের বাইরেও কল পেতে নোটিফিকেশন চালু করুন
-              </button>
-            )}
           </div>
         </section>
-
-        {notificationPrompt && (
-          <div className="fixed inset-0 z-[85] grid place-items-center bg-black/60 p-4">
-            <section lang="bn" role="dialog" aria-modal="true" aria-labelledby="call-notification-title"
-              className="w-full max-w-sm rounded-2xl bg-white p-5 text-slate-900">
-              <h2 id="call-notification-title" className="text-lg font-bold">পেজের বাইরেও কল পেতে নোটিফিকেশন চালু করুন</h2>
-              <p className="mt-2 text-sm text-slate-700">
-                অন্য কাজের মাঝেও কল ধরতে ও আয়ের সুযোগ ধরে রাখতে নোটিফিকেশন চালু করুন। বন্ধ থাকলে পেজ ছাড়ার পর কল মিস হতে পারে।
-              </p>
-              {notificationPrompt === 'blocked' && <ol className="mt-3 list-decimal space-y-1 rounded-lg bg-slate-100 py-3 pl-8 pr-3 text-sm">
-                <li>Chrome-এ সাইটের ঠিকানার বাঁ পাশে সাইট সেটিংস আইকনে চাপুন।</li>
-                <li><strong>Permissions → Notifications → Allow</strong> চাপুন।</li>
-                <li>এই পেজে ফিরে <strong>আবার যাচাই করুন</strong> চাপুন।</li>
-              </ol>}
-              {notificationPrompt === 'unsupported' && <p className="mt-3 text-sm">এই ব্রাউজারে Push চালু করা যাচ্ছে না। Android-এ Chrome দিয়ে সাইটটি খুলে দেখুন।</p>}
-              {notificationPrompt === 'retry' && <p className="mt-3 text-sm">নোটিফিকেশন সেটআপ সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।</p>}
-              <div className="mt-4 flex justify-end gap-3">
-                <button type="button" disabled={statusLoading} className="min-h-11 px-3"
-                  onClick={() => { if (isOnline) setNotificationPrompt(null); else void toggleOnline('skip'); }}>
-                  {isOnline ? 'পরে' : 'পরে, এখন অনলাইন'}
-                </button>
-                {notificationPrompt !== 'unsupported' && (
-                  <button type="button" disabled={statusLoading} onClick={() => void toggleOnline('allow')}
-                    className="min-h-11 rounded-lg bg-green-700 px-4 font-semibold text-white disabled:opacity-50">
-                    {statusLoading ? 'অপেক্ষা করুন…' : notificationPrompt === 'blocked' || notificationPrompt === 'retry' ? 'আবার যাচাই করুন' : 'নোটিফিকেশন চালু করুন'}
-                  </button>
-                )}
-              </div>
-            </section>
-          </div>
-        )}
 
         {/* Earning rate */}
         <section className="bg-white rounded-2xl p-4 border border-violet-100 flex items-center gap-4">
