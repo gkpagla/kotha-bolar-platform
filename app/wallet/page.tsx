@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Loader2, Wallet, RefreshCw, History, ArrowUpRight, ReceiptText, ClipboardList, Phone } from 'lucide-react';
+import { Loader2, Wallet, RefreshCw, History, ArrowUpRight, ReceiptText, Clock, Phone, Smartphone, Send, Info, CheckCircle2, FileText } from 'lucide-react';
 import { RequireAuth, TabBar } from '@/components/tab-bar';
 import { SupportPopup } from '@/components/support-chat';
 import { useAuth } from '@/lib/auth-context';
@@ -135,23 +135,28 @@ function CashWallet() {
   }
 
   return (
-    <main className="serene-app min-h-screen px-4 pb-28 pt-5">
-      <div className="mx-auto grid max-w-lg gap-4">
-        <header className="rounded-[28px] border border-teal-300/20 bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-5 text-white shadow-[0_18px_40px_rgba(6,44,48,0.22)]">
-          <div className="flex items-center justify-between gap-2">
-            <h1 className="flex items-center gap-2 text-sm font-semibold"><Wallet size={18} /> আমার ওয়ালেট</h1>
+    <main className="mx-auto min-h-screen max-w-md bg-gradient-to-b from-[#F2FAFA] via-[#F7FCFC] to-[#EDF7F6] px-4 pb-28 pt-5 shadow-[0_0_60px_rgba(13,148,136,0.14)]">
+      <div className="space-y-4">
+        <header className="relative overflow-hidden rounded-[30px] border border-teal-400/20 bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-6 text-white shadow-[0_20px_40px_-12px_rgba(6,44,48,0.35)]">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-emerald-400/15 blur-2xl" />
+          <div aria-hidden="true" className="pointer-events-none absolute -bottom-10 -left-10 size-36 rounded-full bg-cyan-400/10 blur-2xl" />
+          <div className="relative flex items-center justify-between gap-2">
+            <h1 className="flex items-center gap-2.5 text-base font-bold tracking-wide text-teal-100"><span className="grid size-9 place-items-center rounded-xl border border-teal-200/15 bg-white/10"><Wallet size={16} className="text-emerald-300" /></span> টাকা ওয়ালেট</h1>
             <button type="button" onClick={() => { void load(); if (listener) void loadEarnings(); }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-3 text-xs font-semibold"><RefreshCw size={14} /> রিফ্রেশ</button>
           </div>
-          <p className="mt-4 text-xs text-teal-100">বর্তমান ব্যালেন্স</p>
-          <p className="mt-2 text-3xl font-bold">{balance === null ? '—' : taka(balance)}</p>
+          <div className="relative mt-4 flex items-baseline gap-1.5">
+            <span className="text-5xl font-extrabold tracking-tight">{balance === null ? '—' : taka(balance).replace('৳', '').trim()}</span>
+            <span className="text-3xl font-bold text-emerald-300">৳</span>
+          </div>
+          <p className="relative mt-2 text-[11px] text-teal-200/75">{listener ? 'কথা বলে অর্জিত আপনার মোট উত্তোলনযোগ্য ব্যালেন্স' : 'কল করার জন্য আপনার বর্তমান ব্যালেন্স'}</p>
         </header>
-        {listener && <section id="earnings" className="scroll-mt-4 rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
-          <h2 className="flex items-center gap-2 font-bold"><History size={18} className="text-teal-700" /> কলের আয়ের ইতিহাস</h2>
+        {listener && <section id="earnings" className="scroll-mt-4 rounded-[26px] border border-teal-100/90 bg-white p-4 shadow-[0_10px_28px_-10px_rgba(13,148,136,0.08)]">
+          <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-teal-950"><span className="grid size-7 place-items-center rounded-lg bg-teal-50 text-teal-700"><History size={14} /></span> কলের আয়ের ইতিহাস</h2>
           {historyError && <p role="alert" className="mt-2 text-sm text-rose-800">
             আয়ের সব তথ্য লোড করা যায়নি। <button type="button" className="underline" onClick={() => void loadEarnings()}>আবার চেষ্টা করুন</button>
           </p>}
           {!historyError && earnings === null && <p className="mt-2 text-sm text-slate-600">আয়ের ইতিহাস লোড হচ্ছে…</p>}
-          {!historyError && earnings?.length === 0 && <p className="mt-2 text-sm text-slate-600">এখনও কোনো কলের আয় নেই।</p>}
+          {!historyError && earnings?.length === 0 && <p className="flex items-center gap-2 rounded-2xl border border-teal-100/60 bg-[#F6FBFB] px-3.5 py-3 text-xs text-slate-500"><Info size={14} className="shrink-0 text-teal-500" /> এখনও কোনো কলের আয় নেই।</p>}
           {!!earnings?.length && <ul className="divide-y">{earnings.map((entry) => {
             const call = settledCalls[entry.source];
             const seconds = connectedSeconds(call);
@@ -168,8 +173,11 @@ function CashWallet() {
           })}</ul>}
         </section>}
         {loadError && <p role="alert" className="text-sm text-rose-800">ওয়ালেটের তথ্য লোড করা যায়নি। <button className="underline" onClick={() => void load()}>আবার চেষ্টা করুন</button></p>}
-        <form id="money-request" onSubmit={submit} className="grid gap-3 rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
-          <h2 className="flex items-center gap-2 text-lg font-bold"><ArrowUpRight size={20} className="text-teal-700" /> {listener ? 'টাকা উত্তোলন' : 'টাকা যোগ করুন'}</h2>
+        <form id="money-request" onSubmit={submit} className="grid gap-3.5 rounded-[28px] border border-teal-100/90 bg-white p-5 shadow-[0_14px_34px_-10px_rgba(13,148,136,0.1)]">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-tr from-teal-500 to-emerald-400 text-teal-950"><ArrowUpRight size={16} /></span>
+            <div><h2 className="text-base font-bold leading-none text-teal-950">{listener ? 'টাকা উত্তোলন' : 'টাকা যোগ করুন'}</h2><p className="mt-1 text-[10px] text-slate-500">রিকোয়েস্ট সরাসরি অ্যাডমিন লাইভ চ্যাটে যাবে</p></div>
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="wallet-amount" className="text-sm font-semibold">পরিমাণ (টাকা)</label>
             <div className="flex flex-wrap gap-1.5">
@@ -186,34 +194,34 @@ function CashWallet() {
           {listener && <>
             <fieldset className="grid grid-cols-3 gap-2">
               <legend className="mb-2 text-sm font-semibold">পেমেন্ট মাধ্যম</legend>
-              {[['bkash', 'বিকাশ'], ['nagad', 'নগদ'], ['rocket', 'রকেট']].map(([value, label]) => (
+              {[['bkash', 'বিকাশ', 'bg-pink-500'], ['nagad', 'নগদ', 'bg-orange-500'], ['rocket', 'রকেট', 'bg-purple-600']].map(([value, label, dot]) => (
                 <label key={value} className="cursor-pointer">
                   <input className="peer sr-only" type="radio" name="method" value={value} defaultChecked={value === 'bkash'} />
-                  <span className="grid min-h-11 place-items-center rounded-xl border border-teal-100 bg-teal-50/40 text-sm font-bold peer-checked:border-teal-700 peer-checked:bg-teal-100 peer-focus-visible:ring-2 peer-focus-visible:ring-teal-700">{label}</span>
+                  <span className="flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-teal-100 bg-[#F4FAFA] text-xs font-bold peer-checked:border-teal-500 peer-checked:bg-teal-50 peer-focus-visible:ring-2 peer-focus-visible:ring-teal-700"><span className={`size-2 rounded-full ${dot}`} />{label}</span>
                 </label>
               ))}
             </fieldset>
-            <label className="grid gap-1 text-sm">অ্যাকাউন্ট নম্বর
-              <input name="account" inputMode="numeric" required maxLength={20} className="rounded-lg border p-2.5" />
+            <label className="grid gap-1.5 text-xs font-bold">অ্যাকাউন্ট নম্বর
+              <span className="relative"><Smartphone size={16} className="absolute left-3.5 top-3.5 text-teal-500" /><input name="account" type="tel" inputMode="numeric" required maxLength={20} placeholder="01XXXXXXXXX" className="w-full rounded-2xl border border-teal-200/80 bg-[#F4FAFA] py-3 pl-10 pr-4 text-sm" /></span>
             </label>
           </>}
-          <button type="submit" disabled={!id || busy} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-800 to-teal-600 px-3 text-sm font-bold text-white shadow-sm shadow-teal-900/15 disabled:opacity-50">
-            {busy && <Loader2 size={16} className="animate-spin" />} {listener ? 'উত্তোলনের রিকোয়েস্ট পাঠান' : 'অ্যাডমিনের সাথে পেমেন্ট চ্যাট খুলুন'}
+          <button type="submit" disabled={!id || busy} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#0B6E68] via-[#0E837B] to-[#12998E] px-3 py-3.5 text-sm font-bold text-white shadow-sm shadow-teal-900/15 disabled:opacity-50">
+            {busy && <Loader2 size={16} className="animate-spin" />} {listener ? 'উত্তোলনের রিকোয়েস্ট পাঠান' : 'অ্যাডমিনের সাথে পেমেন্ট চ্যাট খুলুন'} <Send size={16} className="text-emerald-200" />
           </button>
           {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
         </form>
-        <section className="rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
-          <h2 className="flex items-center gap-2 font-bold"><ClipboardList size={18} className="text-teal-700" /> রিকোয়েস্টের অবস্থা</h2>
-          {requests.length === 0 ? <p className="mt-2 text-sm text-slate-600">কোনো রিকোয়েস্ট নেই।</p> :
+        <section className="rounded-[26px] border border-teal-100/90 bg-white p-4 shadow-[0_10px_28px_-10px_rgba(13,148,136,0.08)]">
+          <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-teal-950"><span className="grid size-7 place-items-center rounded-lg bg-amber-50 text-amber-700"><Clock size={14} /></span> রিকোয়েস্টের অবস্থা</h2>
+          {requests.length === 0 ? <p className="flex items-center gap-2 rounded-2xl border border-teal-100/60 bg-[#F6FBFB] px-3.5 py-3 text-xs text-slate-500"><CheckCircle2 size={14} className="shrink-0 text-teal-500" /> কোনো রিকোয়েস্ট নেই।</p> :
             <ul className="divide-y">{requests.map((request) => <li key={request.id} className="py-3 text-sm">
               <div className="flex justify-between gap-2"><strong>{taka(request.paisa)}</strong><span>{statuses[request.status]}</span></div>
               {request.due_on && <p className="text-slate-600">পরিশোধের দিন {date.format(new Date(request.due_on + 'T00:00:00Z'))}</p>}
               {request.ref && <p className="text-slate-600">TrxID {request.ref}</p>}
             </li>)}</ul>}
         </section>
-        <section id="transactions" className="rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
-          <h2 className="flex items-center gap-2 font-bold"><ReceiptText size={18} className="text-teal-700" /> সাম্প্রতিক লেনদেন</h2>
-          {ledger.length === 0 ? <p className="mt-2 text-sm text-slate-600">কোনো লেনদেন নেই।</p> :
+        <section id="transactions" className="rounded-[26px] border border-teal-100/90 bg-white p-4 shadow-[0_10px_28px_-10px_rgba(13,148,136,0.08)]">
+          <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-teal-950"><span className="grid size-7 place-items-center rounded-lg bg-emerald-50 text-emerald-700"><ReceiptText size={14} /></span> সাম্প্রতিক লেনদেন</h2>
+          {ledger.length === 0 ? <p className="flex items-center gap-2 rounded-2xl border border-teal-100/60 bg-[#F6FBFB] px-3.5 py-3 text-xs text-slate-500"><FileText size={14} className="shrink-0 text-teal-500" /> কোনো লেনদেন নেই।</p> :
             <ul className="divide-y">{ledger.map((entry) => <li key={entry.id} className="flex justify-between gap-2 py-3 text-sm">
               <span>{kinds[entry.kind]} · {date.format(new Date(entry.created_at))}</span><strong>{taka(entry.paisa)}</strong>
             </li>)}</ul>}
