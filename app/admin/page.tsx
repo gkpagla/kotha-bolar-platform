@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowDownToLine, ArrowLeft, ChevronRight,
   Flag, Inbox, LayoutDashboard, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users,
@@ -493,10 +493,17 @@ function AdminContent() {
   const { profile, signOut } = useAuth();
   const router = useRouter();
   const [authorized, setAuthorized] = useState<boolean | null>(null);
-  const [view, setView] = useState<View>('dashboard');
-  const [cashKind, setCashKind] = useState<CashQueueKind>('deposit');
+  const payments = usePathname() === '/admin/payments';
+  const search = useSearchParams();
+  const view = payments ? 'payouts' : views.find(({ id }) => id !== 'payouts' && id === search.get('view'))?.id ?? 'dashboard';
+  const cashKind = search.get('kind') === 'withdrawal' ? 'withdrawal' : 'deposit';
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
+
+  function openView(next: View, kind?: CashQueueKind) {
+    if (next === 'payouts') router.push(`/admin/payments${kind ? `?kind=${kind}` : ''}`);
+    else router.push(next === 'dashboard' ? '/admin' : `/admin?view=${next}`);
+  }
 
   useEffect(() => {
     let active = true;
@@ -540,7 +547,7 @@ function AdminContent() {
       <div className="mx-auto max-w-[90rem] lg:grid lg:min-h-[calc(100vh-72px)] lg:grid-cols-[210px_minmax(0,1fr)]">
         <nav aria-label="অ্যাডমিন নেভিগেশন" className="grid grid-cols-3 gap-1 border-b border-slate-200 bg-white px-2 py-2 sm:grid-cols-6 lg:block lg:border-b-0 lg:border-r lg:p-4">
           {views.map((item) => (
-            <button type="button" key={item.id} aria-current={view === item.id ? 'page' : undefined} onClick={() => setView(item.id)}
+            <button type="button" key={item.id} aria-current={view === item.id ? 'page' : undefined} onClick={() => openView(item.id)}
               className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-center text-[11px] font-semibold lg:mb-1 lg:w-full lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm ${view === item.id ? 'bg-indigo-100 text-indigo-950' : 'text-slate-700 hover:bg-slate-100'}`}>
               <item.icon size={17} className="shrink-0" />{item.label}
             </button>
@@ -548,13 +555,10 @@ function AdminContent() {
         </nav>
         <main className="min-w-0 p-4 sm:p-7">
           <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{views.find((item) => item.id === view)?.label}</h1></div>
-          {view === 'dashboard' && <AdminDashboard refresh={refresh} onOpen={(nextView, kind) => {
-            if (kind) setCashKind(kind);
-            setView(nextView);
-          }} />}
+          {view === 'dashboard' && <AdminDashboard refresh={refresh} onOpen={openView} />}
           {view === 'inbox' && <SupportInbox refresh={refresh} selected={selected} onSelect={setSelected} />}
-          {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); setView('inbox'); }} />}
-          {view === 'payouts' && <AdminCash refresh={refresh} kind={cashKind} onChange={setCashKind} />}
+          {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); openView('inbox'); }} />}
+          {view === 'payouts' && <AdminCash refresh={refresh} kind={cashKind} onChange={(kind) => router.replace(`/admin/payments?kind=${kind}`, { scroll: false })} />}
           {view === 'reports' && <ReportsList refresh={refresh} />}
           {view === 'calls' && <CallReports refresh={refresh} />}
           {view === 'settings' && <div className="space-y-4">
@@ -570,5 +574,5 @@ function AdminContent() {
 }
 
 export default function AdminPage() {
-  return <RequireAuth><AdminContent /></RequireAuth>;
+  return <RequireAuth><Suspense fallback={<div role="status" className="p-6">লোড হচ্ছে…</div>}><AdminContent /></Suspense></RequireAuth>;
 }
