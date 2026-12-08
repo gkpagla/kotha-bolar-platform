@@ -1,3 +1,32 @@
+async function waitForCameraFrame(stream: MediaStream): Promise<void> {
+  const preview = document.createElement('video');
+  preview.muted = true;
+  preview.playsInline = true;
+  const camera = stream.getVideoTracks()[0];
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const done = () => {
+        if (!camera?.muted && camera?.readyState === 'live' && preview.videoWidth > 0 && preview.readyState >= 2) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      };
+      const timeout = setTimeout(() => reject(new Error(
+        'ক্যামেরা থেকে ভিডিও আসছে না। অন্য কল বা ক্যামেরা অ্যাপ বন্ধ করে আবার চেষ্টা করুন।',
+      )), 4500);
+      preview.onloadeddata = done;
+      if (camera) camera.onunmute = done;
+      preview.srcObject = stream;
+      void preview.play().then(done).catch(() => undefined);
+    });
+  } finally {
+    if (camera) camera.onunmute = null;
+    preview.onloadeddata = null;
+    preview.pause();
+    preview.srcObject = null;
+  }
+}
+
 export function captureCallMedia(video: boolean): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     return Promise.reject(new Error('এই ব্রাউজারে ক্যামেরা বা মাইক্রোফোন চালু করা যাচ্ছে না।'));
@@ -12,10 +41,19 @@ export function captureCallMedia(video: boolean): Promise<MediaStream> {
       expired = true;
       reject(new Error('ক্যামেরা ও মাইকের অনুমতি দিয়ে আবার চেষ্টা করুন।'));
     }, 15_000);
-    void capture.then((stream) => {
+    void capture.then(async (stream) => {
       clearTimeout(timeout);
-      if (expired) stream.getTracks().forEach((track) => track.stop());
-      else resolve(stream);
+      if (expired) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      try {
+        if (video) await waitForCameraFrame(stream);
+        resolve(stream);
+      } catch (error) {
+        stream.getTracks().forEach((track) => track.stop());
+        reject(error);
+      }
     }, (error: unknown) => {
       clearTimeout(timeout);
       if (expired) return;
