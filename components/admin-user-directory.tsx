@@ -276,7 +276,7 @@ function AccountClosure({ userId }: { userId: string }) {
   }, [userId]);
   async function changeStatus() {
     if (closed === null || busy) return;
-    if (!window.confirm(closed ? 'অ্যাকাউন্টটি পুনরায় খুলবেন?' : 'অ্যাকাউন্টটির লগইন ও কল বন্ধ করবেন?')) return;
+    if (!window.confirm(closed ? 'অ্যাকাউন্টটি পুনরায় খুলবেন?' : 'ইউজারটি সরাবেন? লগইন ও কল বন্ধ হবে। লেনদেনের রেকর্ড থাকবে এবং পরে অ্যাকাউন্ট ফেরানো যাবে।')) return;
     setBusy(true);
     setError('');
     const { error } = await supabase.rpc('admin_set_account_closed', { p_user: userId, p_closed: !closed });
@@ -285,9 +285,10 @@ function AccountClosure({ userId }: { userId: string }) {
     else setClosed(!closed);
   }
   return <div className="mt-4">
+    {closed === true && <p role="status" className="mb-2 text-sm text-rose-800">ইউজার সরানো হয়েছে।</p>}
     {closed !== null && <button type="button" disabled={busy} onClick={() => void changeStatus()}
       className="rounded-lg border border-rose-700 px-3 py-2 text-sm font-semibold text-rose-800 disabled:opacity-40">
-      {closed ? 'অ্যাকাউন্ট পুনরায় খুলুন' : 'অ্যাকাউন্ট বন্ধ করুন'}
+      {closed ? 'ইউজার ফেরান' : 'ইউজার সরান (Soft Delete)'}
     </button>}
     {error && <p role="alert" className="mt-2 text-sm text-rose-800">{error}</p>}
   </div>;
