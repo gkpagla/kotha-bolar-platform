@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
-  Banknote, Headphones, Wallet, History, Gift, LogOut,
+  ArrowUpRight, ChevronRight, CirclePlus, Banknote, Headphones, Wallet, History, Gift, LogOut,
   RefreshCw, User, ShieldCheck, Clock,
   Circle, Users
 } from 'lucide-react';
@@ -138,8 +138,8 @@ function DashboardContent() {
   const remaining = Math.max(0, 60 - freeUsed);
 
   return (
-    <main className="serene-app min-h-screen pb-28 text-slate-800">
-      <header className="app-top-header sticky top-0 z-30 border-b px-4 py-3">
+    <main className="mx-auto min-h-screen max-w-md bg-gradient-to-b from-[#F2FAFA] via-[#F7FCFC] to-[#EDF7F6] pb-28 text-slate-800 shadow-[0_0_60px_rgba(13,148,136,0.14)]">
+      <header className="sticky top-0 z-30 border-b border-teal-100/90 bg-white/80 px-4 py-3.5 backdrop-blur-2xl">
         <div className="max-w-lg mx-auto flex justify-between items-center">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-gradient-to-br from-teal-500 via-emerald-500 to-cyan-600 text-white shadow-md shadow-teal-500/25">
@@ -164,23 +164,25 @@ function DashboardContent() {
       <div className="max-w-lg mx-auto px-4 pt-4 space-y-4">
 
         {/* ONLINE LISTENERS */}
-        <section className="rounded-[30px] bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-5 text-white shadow-xl shadow-teal-950/15">
-          <div className="flex justify-between items-center">
+        <section className="relative isolate overflow-hidden rounded-[32px] border border-teal-300/20 bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-5 text-white shadow-[0_24px_48px_-14px_rgba(6,44,48,0.42)]">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-10 -z-10 size-44 rounded-full bg-emerald-400/20 blur-3xl" />
+          <div aria-hidden="true" className="pointer-events-none absolute -bottom-12 -left-12 -z-10 size-40 rounded-full bg-cyan-400/15 blur-3xl" />
+          <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="bg-teal-50 p-3 rounded-xl text-teal-700">
+              <div className="grid size-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-white to-teal-50 text-teal-900 ring-1 ring-white/60">
                 <Headphones size={26} />
               </div>
               <div>
-                <h3 className="font-bold">কথা বলার সঙ্গী খুঁজুন</h3>
-                <p className="text-xs text-teal-100 mt-1">
-                  Online Listener: {listeners.length} জন
+                <h2 className="text-lg font-bold leading-snug tracking-tight">কথা বলার সঙ্গী খুঁজুন</h2>
+                <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-teal-200/15 bg-white/10 px-2.5 py-0.5 text-xs text-teal-100">
+                  <span className="size-2 shrink-0 rounded-full bg-emerald-400" /> Online Listener: {listeners.length} জন
                 </p>
               </div>
             </div>
 
             <button onClick={loadListeners}
               disabled={listenerLoading}
-              className="p-2 rounded-xl bg-teal-50 text-teal-700"
+              className="grid size-11 shrink-0 place-items-center rounded-2xl border border-teal-200/20 bg-white/10 text-emerald-300"
               aria-label="Refresh listeners">
               <RefreshCw size={19}
                 className={listenerLoading ? 'animate-spin' : ''} />
@@ -191,7 +193,7 @@ function DashboardContent() {
 
         </section>
 
-        <section className="rounded-[26px] border border-teal-100 bg-white p-4">
+        <section className="rounded-[28px] border border-teal-100/90 bg-white/95 p-5 shadow-sm">
           <h2 className="font-bold">শ্রোতার তালিকা</h2>
           {listenerLoading ? (
             <p className="text-center text-sm text-gray-500 py-6">
@@ -238,37 +240,19 @@ function DashboardContent() {
           )}
         </section>
 
-        <section className="rounded-[30px] border border-teal-300/20 p-6 text-white bg-gradient-to-br from-[#0b6866] via-[#0b7f79] to-[#13a99b] shadow-[0_24px_48px_-12px_rgba(6,44,48,0.28)]">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-2">
-              <Banknote size={22} />
-              <span className="text-sm font-medium">
-                আপনার টাকা ব্যালেন্স
-              </span>
-            </div>
-            <Wallet size={24} />
+        <Link href="/wallet" className="relative isolate block overflow-hidden rounded-[30px] border border-emerald-200/25 bg-gradient-to-br from-[#0A6862] via-[#0D827A] to-[#129B90] p-6 text-white shadow-[0_20px_40px_-14px_rgba(11,110,104,0.4)]">
+          <span aria-hidden="true" className="absolute -right-8 -top-8 -z-10 size-36 rounded-full bg-white/15 blur-2xl" />
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-2 text-sm font-bold"><span className="grid size-8 place-items-center rounded-xl bg-white/15"><Wallet size={16} /></span> আপনার টাকা ব্যালেন্স</span>
+            <span className="grid size-8 place-items-center rounded-full bg-white/10"><ArrowUpRight size={16} /></span>
           </div>
-
-          <div className="mt-5 flex items-center gap-3">
-            <h2 className="text-4xl font-extrabold">
-              {loading ? '...' : balance === null ? '—' : taka(balance)}
-            </h2>
-
-          </div>
-
-          {error && <p className="text-sm mt-2">{error}</p>}
-
-          <button onClick={refreshDashboard}
-            disabled={loading || freeLoading || listenerLoading}
-            className="mt-4 flex items-center gap-2 text-xs bg-white/20 px-3 py-2 rounded-xl">
-            <RefreshCw size={14} />
-            রিফ্রেশ
-          </button>
-
-          <p className="text-xs text-white/80 mt-5">
-            ওয়ালেটে টাকা যোগ করতে ওয়ালেট খুলুন।
-          </p>
-        </section>
+          <p className="mt-4 text-4xl font-extrabold tracking-tight">{loading ? '...' : balance === null ? '—' : taka(balance)}</p>
+          {error && <p className="mt-2 text-sm">{error}</p>}
+        </Link>
+        <Link href="/wallet#money-request" className="flex items-center justify-between gap-3 rounded-[26px] border border-emerald-200/20 bg-gradient-to-r from-[#0B6E68] via-[#0D8279] to-[#119288] px-5 py-4 text-sm font-bold text-white shadow-[0_12px_26px_-10px_rgba(11,110,104,0.3)]">
+          <span className="flex items-center gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/15"><CirclePlus size={16} /></span> ওয়ালেটে টাকা যোগ করতে ওয়ালেট খুলুন।</span>
+          <ChevronRight size={18} className="shrink-0 text-emerald-200" />
+        </Link>
 
         <section className="bg-white/95 backdrop-blur-md rounded-[26px] p-5 border border-teal-100 shadow-[0_8px_30px_rgba(13,148,136,0.06)]">
           <div className="flex justify-between items-center">
@@ -308,7 +292,7 @@ function DashboardContent() {
           </p>
         </section>
 
-        <section className="grid grid-cols-2 gap-3">
+        <section className="grid grid-cols-2 gap-3.5">
           <Link href="/wallet#money-request" className="rounded-[24px] border border-teal-100 bg-teal-50 p-4 font-bold text-teal-950">
             <Banknote className="mb-2 text-teal-700" size={22} /> টাকা যোগ করুন
           </Link>

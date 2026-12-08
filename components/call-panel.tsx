@@ -611,17 +611,22 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
 
   if (role === 'caller' && !requestId && !callId) {
     return (
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button onClick={() => void startCall('audio')} disabled={busy || !rates.audio}
-          className="flex-1 rounded-xl border border-teal-100 bg-teal-50 text-teal-800 px-3 py-2 text-xs font-bold disabled:opacity-50">
-          <span className="inline-flex items-center gap-1"><Phone size={14}/> ভয়েস কল{rates.audio ? ' · ' + taka(rates.audio) + '/মিনিট' : ''}</span>
-        </button>
-        <button onClick={() => void startCall('video')} disabled={busy || !rates.video}
-          className="flex-1 rounded-xl border border-cyan-100 bg-cyan-50 text-cyan-800 px-3 py-2 text-xs font-bold disabled:opacity-50">
-          <span className="inline-flex items-center gap-1"><Video size={14}/> ভিডিও কল{rates.video ? ' · ' + taka(rates.video) + '/মিনিট' : ''}</span>
-        </button>
-        {status && <span className="w-full text-sm" role="status">{status}</span>}
-        {receipt && <p className="w-full rounded-lg bg-slate-100 px-3 py-2 text-sm">{receipt}</p>}
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        {(['audio', 'video'] as const).map(media => {
+          const Icon = media === 'audio' ? Phone : Video;
+          return (
+            <button key={media} type="button" onClick={() => void startCall(media)} disabled={busy || !rates[media]}
+              className="flex min-w-0 items-center justify-center gap-2 rounded-2xl border border-emerald-200/70 bg-gradient-to-b from-white to-emerald-50 px-2 py-3.5 text-teal-950 shadow-md disabled:opacity-50">
+              <span className="grid size-7 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700"><Icon size={14} /></span>
+              <span className="text-left leading-tight">
+                <span className="block text-[10px] font-semibold text-teal-700">{media === 'audio' ? 'ভয়েস কল' : 'ভিডিও কল'}</span>
+                <strong className="text-xs">{rates[media] ? taka(rates[media]) + '/মিনিট' : '—'}</strong>
+              </span>
+            </button>
+          );
+        })}
+        {status && <span className="col-span-2 text-sm" role="status">{status}</span>}
+        {receipt && <p className="col-span-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-teal-950">{receipt}</p>}
       </div>
     );
   }
