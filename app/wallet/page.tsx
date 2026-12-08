@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Loader2, Wallet } from 'lucide-react';
+import { Loader2, Wallet, RefreshCw, History, ArrowUpRight, ReceiptText, ClipboardList, Phone } from 'lucide-react';
 import { RequireAuth, TabBar } from '@/components/tab-bar';
 import { SupportPopup } from '@/components/support-chat';
 import { useAuth } from '@/lib/auth-context';
@@ -138,11 +138,15 @@ function CashWallet() {
     <main className="serene-app min-h-screen px-4 pb-28 pt-5">
       <div className="mx-auto grid max-w-lg gap-4">
         <header className="rounded-[28px] border border-teal-300/20 bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-5 text-white shadow-[0_18px_40px_rgba(6,44,48,0.22)]">
-          <h1 className="flex items-center gap-2 text-sm font-semibold"><Wallet size={18} /> টাকা ওয়ালেট</h1>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="flex items-center gap-2 text-sm font-semibold"><Wallet size={18} /> আমার ওয়ালেট</h1>
+            <button type="button" onClick={() => { void load(); if (listener) void loadEarnings(); }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-3 text-xs font-semibold"><RefreshCw size={14} /> রিফ্রেশ</button>
+          </div>
+          <p className="mt-4 text-xs text-teal-100">বর্তমান ব্যালেন্স</p>
           <p className="mt-2 text-3xl font-bold">{balance === null ? '—' : taka(balance)}</p>
         </header>
         {listener && <section id="earnings" className="scroll-mt-4 rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
-          <h2 className="font-bold">কলের আয়ের ইতিহাস</h2>
+          <h2 className="flex items-center gap-2 font-bold"><History size={18} className="text-teal-700" /> কলের আয়ের ইতিহাস</h2>
           {historyError && <p role="alert" className="mt-2 text-sm text-rose-800">
             আয়ের সব তথ্য লোড করা যায়নি। <button type="button" className="underline" onClick={() => void loadEarnings()}>আবার চেষ্টা করুন</button>
           </p>}
@@ -152,9 +156,12 @@ function CashWallet() {
             const call = settledCalls[entry.source];
             const seconds = connectedSeconds(call);
             return <li key={entry.id} className="flex items-start justify-between gap-3 py-3 text-sm">
-              <div>
+              <div className="flex min-w-0 items-center gap-3">
+                <Phone size={18} className="shrink-0 text-teal-700" />
+                <div>
                 <p className="font-semibold">{call?.media === 'video' ? 'ভিডিও কল' : call?.media === 'audio' ? 'ভয়েস কল' : 'কল আয়'}</p>
                 <p className="mt-1 text-slate-600">{date.format(new Date(entry.created_at))} · {seconds === null ? 'সময় পাওয়া যায়নি' : `${count.format(seconds)} সেকেন্ড`}</p>
+              </div>
               </div>
               <strong className="whitespace-nowrap text-emerald-700">{taka(entry.paisa)}</strong>
             </li>;
@@ -162,25 +169,41 @@ function CashWallet() {
         </section>}
         {loadError && <p role="alert" className="text-sm text-rose-800">ওয়ালেটের তথ্য লোড করা যায়নি। <button className="underline" onClick={() => void load()}>আবার চেষ্টা করুন</button></p>}
         <form id="money-request" onSubmit={submit} className="grid gap-3 rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
-          <h2 className="text-lg font-bold">{listener ? 'টাকা উত্তোলন' : 'টাকা যোগ করুন'}</h2>
-          <label className="grid gap-1 text-sm">পরিমাণ (টাকা)
-            <input name="amount" inputMode="decimal" required placeholder={listener ? '১০০' : '৫০'} className="rounded-lg border p-2.5" />
-          </label>
+          <h2 className="flex items-center gap-2 text-lg font-bold"><ArrowUpRight size={20} className="text-teal-700" /> {listener ? 'টাকা উত্তোলন' : 'টাকা যোগ করুন'}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="wallet-amount" className="text-sm font-semibold">পরিমাণ (টাকা)</label>
+            <div className="flex flex-wrap gap-1.5">
+              {(listener ? [100, 200, 500] : [50, 100, 200]).map(amount => (
+                <button key={amount} type="button" className="min-h-9 rounded-lg bg-teal-50 px-2.5 text-xs font-bold text-teal-900"
+                  onClick={event => {
+                    const input = event.currentTarget.form?.elements.namedItem('amount');
+                    if (input instanceof HTMLInputElement) { input.value = String(amount); input.focus(); }
+                  }}>{count.format(amount)}৳</button>
+              ))}
+            </div>
+          </div>
+          <input id="wallet-amount" name="amount" inputMode="decimal" required placeholder={listener ? '১০০' : '৫০'} className="min-h-11 rounded-xl border border-teal-100 bg-teal-50/50 p-2.5" />
           {listener && <>
-            <label className="grid gap-1 text-sm">পেমেন্ট মাধ্যম
-              <select name="method" className="rounded-lg border p-2.5"><option value="bkash">বিকাশ</option><option value="nagad">নগদ</option><option value="rocket">রকেট</option></select>
-            </label>
+            <fieldset className="grid grid-cols-3 gap-2">
+              <legend className="mb-2 text-sm font-semibold">পেমেন্ট মাধ্যম</legend>
+              {[['bkash', 'বিকাশ'], ['nagad', 'নগদ'], ['rocket', 'রকেট']].map(([value, label]) => (
+                <label key={value} className="cursor-pointer">
+                  <input className="peer sr-only" type="radio" name="method" value={value} defaultChecked={value === 'bkash'} />
+                  <span className="grid min-h-11 place-items-center rounded-xl border border-teal-100 bg-teal-50/40 text-sm font-bold peer-checked:border-teal-700 peer-checked:bg-teal-100 peer-focus-visible:ring-2 peer-focus-visible:ring-teal-700">{label}</span>
+                </label>
+              ))}
+            </fieldset>
             <label className="grid gap-1 text-sm">অ্যাকাউন্ট নম্বর
               <input name="account" inputMode="numeric" required maxLength={20} className="rounded-lg border p-2.5" />
             </label>
           </>}
-          <button type="submit" disabled={!id || busy} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 text-sm font-bold text-white shadow-sm shadow-teal-900/15 disabled:opacity-50">
+          <button type="submit" disabled={!id || busy} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-800 to-teal-600 px-3 text-sm font-bold text-white shadow-sm shadow-teal-900/15 disabled:opacity-50">
             {busy && <Loader2 size={16} className="animate-spin" />} {listener ? 'উত্তোলনের রিকোয়েস্ট পাঠান' : 'অ্যাডমিনের সাথে পেমেন্ট চ্যাট খুলুন'}
           </button>
           {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
         </form>
         <section className="rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
-          <h2 className="font-bold">রিকোয়েস্টের অবস্থা</h2>
+          <h2 className="flex items-center gap-2 font-bold"><ClipboardList size={18} className="text-teal-700" /> রিকোয়েস্টের অবস্থা</h2>
           {requests.length === 0 ? <p className="mt-2 text-sm text-slate-600">কোনো রিকোয়েস্ট নেই।</p> :
             <ul className="divide-y">{requests.map((request) => <li key={request.id} className="py-3 text-sm">
               <div className="flex justify-between gap-2"><strong>{taka(request.paisa)}</strong><span>{statuses[request.status]}</span></div>
@@ -189,7 +212,7 @@ function CashWallet() {
             </li>)}</ul>}
         </section>
         <section id="transactions" className="rounded-[26px] border border-teal-100 bg-white/95 p-4 shadow-sm">
-          <h2 className="font-bold">সাম্প্রতিক লেনদেন</h2>
+          <h2 className="flex items-center gap-2 font-bold"><ReceiptText size={18} className="text-teal-700" /> সাম্প্রতিক লেনদেন</h2>
           {ledger.length === 0 ? <p className="mt-2 text-sm text-slate-600">কোনো লেনদেন নেই।</p> :
             <ul className="divide-y">{ledger.map((entry) => <li key={entry.id} className="flex justify-between gap-2 py-3 text-sm">
               <span>{kinds[entry.kind]} · {date.format(new Date(entry.created_at))}</span><strong>{taka(entry.paisa)}</strong>
