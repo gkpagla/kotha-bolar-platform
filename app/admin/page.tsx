@@ -7,7 +7,7 @@ import {
   Flag, Inbox, LayoutDashboard, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users,
 } from 'lucide-react';
 
-import AdminCash, { AdminCashSettings, CashQueue } from '@/components/admin-cash';
+import AdminCash, { AdminCashSettings, CashQueue, type CashQueueKind } from '@/components/admin-cash';
 import AdminUserDirectory from '@/components/admin-user-directory';
 import AdminAgora from '@/components/admin-agora';
 import { RequireAuth } from '@/components/tab-bar';
@@ -293,14 +293,15 @@ function rangeLabel({ from, to }: Range) {
   return from === to ? format(from) : `${format(from)} – ${format(to)}`;
 }
 
-const shortcuts: { view: View; label: string; icon: typeof Inbox }[] = [
-  { view: 'payouts', label: 'জমা ও উত্তোলন', icon: ArrowDownToLine },
+const shortcuts: { view: View; kind?: CashQueueKind; label: string; icon: typeof Inbox }[] = [
+  { view: 'payouts', kind: 'deposit', label: 'জমা রিকোয়েস্ট', icon: ArrowDownToLine },
+  { view: 'payouts', kind: 'withdrawal', label: 'উত্তোলন রিকোয়েস্ট', icon: ArrowDownToLine },
   { view: 'inbox', label: 'লাইভ চ্যাট', icon: Inbox },
   { view: 'users', label: 'ইউজার', icon: Users },
   { view: 'reports', label: 'রিপোর্ট', icon: Flag },
 ];
 
-function AdminDashboard({ refresh, onOpen }: { refresh: number; onOpen: (view: View) => void }) {
+function AdminDashboard({ refresh, onOpen }: { refresh: number; onOpen: (view: View, kind?: CashQueueKind) => void }) {
   const [mode, setMode] = useState<Period>('today');
   const [month, setMonth] = useState('');
   const [from, setFrom] = useState('');
@@ -395,10 +396,10 @@ function AdminDashboard({ refresh, onOpen }: { refresh: number; onOpen: (view: V
     <nav aria-label="দ্রুত শর্টকাট" className="min-w-0 lg:col-span-2 lg:row-start-3">
       <h3 className="mb-2 text-sm font-bold text-slate-700">শর্টকাট</h3>
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {shortcuts.map(({ view, label, icon: Icon }) => <li key={view}>
-          <button type="button" onClick={() => onOpen(view)}
+        {shortcuts.map(({ view, kind, label, icon: Icon }) => <li key={kind ?? view}>
+          <button type="button" onClick={() => onOpen(view, kind)}
             className="flex min-h-14 w-full items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-bold hover:bg-slate-50">
-            <span className="flex min-w-0 items-center gap-2"><Icon size={18} className="shrink-0 text-indigo-700" /><span className="truncate">{label}</span></span>
+            <span className="flex min-w-0 items-center gap-2"><Icon size={18} className="shrink-0 text-indigo-700" /><span>{label}</span></span>
             <ChevronRight size={16} className="shrink-0" />
           </button>
         </li>)}
@@ -493,6 +494,7 @@ function AdminContent() {
   const router = useRouter();
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [view, setView] = useState<View>('dashboard');
+  const [cashKind, setCashKind] = useState<CashQueueKind>('deposit');
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
 
@@ -546,10 +548,13 @@ function AdminContent() {
         </nav>
         <main className="min-w-0 p-4 sm:p-7">
           <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{views.find((item) => item.id === view)?.label}</h1></div>
-          {view === 'dashboard' && <AdminDashboard refresh={refresh} onOpen={setView} />}
+          {view === 'dashboard' && <AdminDashboard refresh={refresh} onOpen={(nextView, kind) => {
+            if (kind) setCashKind(kind);
+            setView(nextView);
+          }} />}
           {view === 'inbox' && <SupportInbox refresh={refresh} selected={selected} onSelect={setSelected} />}
           {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); setView('inbox'); }} />}
-          {view === 'payouts' && <AdminCash refresh={refresh} />}
+          {view === 'payouts' && <AdminCash refresh={refresh} kind={cashKind} onChange={setCashKind} />}
           {view === 'reports' && <ReportsList refresh={refresh} />}
           {view === 'calls' && <CallReports refresh={refresh} />}
           {view === 'settings' && <div className="space-y-4">
