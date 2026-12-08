@@ -293,7 +293,14 @@ function rangeLabel({ from, to }: Range) {
   return from === to ? format(from) : `${format(from)} – ${format(to)}`;
 }
 
-function AdminDashboard({ refresh }: { refresh: number }) {
+const shortcuts: { view: View; label: string; icon: typeof Inbox }[] = [
+  { view: 'payouts', label: 'জমা ও উত্তোলন', icon: ArrowDownToLine },
+  { view: 'inbox', label: 'লাইভ চ্যাট', icon: Inbox },
+  { view: 'users', label: 'ইউজার', icon: Users },
+  { view: 'reports', label: 'রিপোর্ট', icon: Flag },
+];
+
+function AdminDashboard({ refresh, onOpen }: { refresh: number; onOpen: (view: View) => void }) {
   const [mode, setMode] = useState<Period>('today');
   const [month, setMonth] = useState('');
   const [from, setFrom] = useState('');
@@ -351,34 +358,52 @@ function AdminDashboard({ refresh }: { refresh: number }) {
     { label: 'পরিশোধিত উত্তোলন', value: totals?.paid },
   ];
   const inputClass = 'rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal';
-  return <section aria-label={periodTitles[mode]}>
-    <h2 className="text-lg font-bold">{periodTitles[mode]}</h2>
-    <p className="mt-1 text-sm text-slate-600">{current ? `${rangeLabel(current.shown)} · শেষ আপডেট ${date.format(current.updated)}` : 'বাংলাদেশ সময় অনুযায়ী'}</p>
-    <div role="group" aria-label="সময়সীমা" className="mt-3 flex flex-wrap gap-2">
-      {periods.map((item) => <button type="button" key={item.id} aria-pressed={mode === item.id} onClick={() => choose(item.id)}
-        className={`rounded-lg border px-3 py-2 text-sm font-semibold ${mode === item.id ? 'border-indigo-950 bg-indigo-950 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}>{item.label}</button>)}
+  const label = current?.shown ?? ('error' in checked ? null : checked);
+  return <section aria-label="আজকের হিসাব ও শর্টকাট" className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+    <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+      <h2 className="text-lg font-bold">{periodTitles[mode]}</h2>
+      <p className="mt-1 text-sm text-slate-700">{label ? rangeLabel(label) : 'সময় বাছাই করুন'} · বাংলাদেশ সময়</p>
+      <p className="text-xs text-slate-600">{current ? `শেষ সফল আপডেট ${date.format(current.updated)}` : 'এখনো আপডেট হয়নি'}</p>
+      {invalid && <p role="alert" className="mt-2 text-sm text-rose-800">{invalid}</p>}
+      {!invalid && failed && <p role="alert" className="mt-2 text-sm text-rose-800">{failed}</p>}
+      {!invalid && !failed && !current && <p role="status" className="mt-2 text-sm text-slate-600">হিসাব লোড হচ্ছে…</p>}
     </div>
-    {mode === 'pick' && <label className="mt-3 grid max-w-xs gap-1 text-sm font-semibold">মাস
-      <input type="month" value={month} min={MIN_DAY.slice(0, 7)} max={today.slice(0, 7)} placeholder="YYYY-MM"
-        onChange={(event) => setMonth(event.target.value)} className={inputClass} />
-    </label>}
-    {mode === 'custom' && <div className="mt-3 grid max-w-md gap-3 sm:grid-cols-2">
-      <label className="grid gap-1 text-sm font-semibold">শুরুর তারিখ
-        <input type="date" value={from} min={MIN_DAY} max={today} onChange={(event) => setFrom(event.target.value)} className={inputClass} />
-      </label>
-      <label className="grid gap-1 text-sm font-semibold">শেষের তারিখ (এই দিনসহ)
-        <input type="date" value={to} min={MIN_DAY} max={today} onChange={(event) => setTo(event.target.value)} className={inputClass} />
-      </label>
-    </div>}
-    {invalid && <p role="alert" className="mt-3 text-sm text-rose-800">{invalid}</p>}
-    {!invalid && failed && <p role="alert" className="mt-3 text-sm text-rose-800">{failed}</p>}
-    {!invalid && !failed && !current && <p role="status" className="mt-3 text-sm text-slate-600">হিসাব লোড হচ্ছে…</p>}
-    <dl className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <div role="group" aria-label="সময়সীমা" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-1">
+        {periods.map((item) => <button type="button" key={item.id} aria-pressed={mode === item.id} onClick={() => choose(item.id)}
+          className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-semibold ${mode === item.id ? 'border-indigo-950 bg-indigo-950 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}>{item.label}</button>)}
+      </div>
+      {mode === 'pick' && <label className="mt-3 grid gap-1 text-sm font-semibold">মাস
+        <input type="month" value={month} min={MIN_DAY.slice(0, 7)} max={today.slice(0, 7)} placeholder="YYYY-MM"
+          onChange={(event) => setMonth(event.target.value)} className={inputClass} />
+      </label>}
+      {mode === 'custom' && <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+        <label className="grid gap-1 text-sm font-semibold">শুরুর তারিখ
+          <input type="date" value={from} min={MIN_DAY} max={today} onChange={(event) => setFrom(event.target.value)} className={inputClass} />
+        </label>
+        <label className="grid gap-1 text-sm font-semibold">শেষের তারিখ (এই দিনসহ)
+          <input type="date" value={to} min={MIN_DAY} max={today} onChange={(event) => setTo(event.target.value)} className={inputClass} />
+        </label>
+      </div>}
+    </div>
+    <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4 lg:col-start-1 lg:row-start-2">
       {cards.map(({ label, value }, index) => <div key={label} className={`min-w-0 rounded-2xl border p-4 ${index === 0 ? 'border-indigo-950 bg-indigo-950 text-white' : 'border-slate-200 bg-white'}`}>
         <dt className="text-sm">{label}</dt>
         <dd className="mt-2 break-words text-xl font-bold tabular-nums">{totals ? taka(value ?? 0) : '—'}</dd>
       </div>)}
     </dl>
+    <nav aria-label="দ্রুত শর্টকাট" className="min-w-0 lg:col-span-2 lg:row-start-3">
+      <h3 className="mb-2 text-sm font-bold text-slate-700">শর্টকাট</h3>
+      <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {shortcuts.map(({ view, label, icon: Icon }) => <li key={view}>
+          <button type="button" onClick={() => onOpen(view)}
+            className="flex min-h-14 w-full items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-bold hover:bg-slate-50">
+            <span className="flex min-w-0 items-center gap-2"><Icon size={18} className="shrink-0 text-indigo-700" /><span className="truncate">{label}</span></span>
+            <ChevronRight size={16} className="shrink-0" />
+          </button>
+        </li>)}
+      </ul>
+    </nav>
   </section>;
 }
 
@@ -521,7 +546,7 @@ function AdminContent() {
         </nav>
         <main className="min-w-0 p-4 sm:p-7">
           <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{views.find((item) => item.id === view)?.label}</h1></div>
-          {view === 'dashboard' && <AdminDashboard refresh={refresh} />}
+          {view === 'dashboard' && <AdminDashboard refresh={refresh} onOpen={setView} />}
           {view === 'inbox' && <SupportInbox refresh={refresh} selected={selected} onSelect={setSelected} />}
           {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); setView('inbox'); }} />}
           {view === 'payouts' && <AdminCash refresh={refresh} />}
