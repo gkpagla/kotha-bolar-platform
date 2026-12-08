@@ -21,9 +21,10 @@ type CallPanelProps = {
   role: CallRole;
   userId: string;
   onSettled?: () => void;
+  compact?: boolean;
 };
 
-export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
+export default function CallPanel({ role, userId, onSettled, compact = false }: CallPanelProps) {
   const { session } = useAuth();
   const sessionToken = useRef(session?.access_token);
   useEffect(() => { sessionToken.current = session?.access_token; }, [session?.access_token]);
@@ -671,7 +672,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   }
 
   return (
-    <section className="mt-3 space-y-3 rounded-xl border bg-white p-3">
+    <section className={`mt-3 space-y-3 rounded-2xl border p-3 ${compact ? 'border-violet-100 bg-violet-50/60' : 'bg-white'}`}>
       {incoming && role === 'listener' && !callId && typeof document !== 'undefined' && createPortal(
         <div role="dialog" aria-modal="true" aria-labelledby="incoming-call-title" className="fixed inset-0 z-[90] grid place-items-center bg-slate-950 p-6 text-white">
           <div className="w-full max-w-sm text-center">
