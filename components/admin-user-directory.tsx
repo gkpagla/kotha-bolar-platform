@@ -212,9 +212,9 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
             <button type="button" onClick={() => onChat(selected.id, selected.nickname)}
               className="mr-2 mt-4 rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white">লাইভ চ্যাট খুলুন</button>
           )}
-          {selected.role === 'b' && <ListenerLocation key={selected.id} userId={selected.id} />}
-          {selected.role !== 'admin' && <AccountClosure key={selected.id} userId={selected.id} />}
-          {selected.role === 'a' && <ManualCredit key={selected.id} user={selected} onCredit={() => setActivityRevision((revision) => revision + 1)} />}
+          {selected.role === 'b' && <ListenerLocation key={`location:${selected.id}`} userId={selected.id} />}
+          {selected.role !== 'admin' && <AccountClosure key={`closure:${selected.id}`} userId={selected.id} />}
+          {selected.role === 'a' && <ManualCredit key={`credit:${selected.id}`} user={selected} onCredit={() => setActivityRevision((revision) => revision + 1)} />}
           {selected.role !== 'admin' && <button disabled={saving} onClick={() => void toggleVerification(selected)}
             className="mt-4 rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800 disabled:opacity-40">
             {selected.is_verified ? 'যাচাইকরণ প্রত্যাহার' : 'যাচাইকৃত হিসেবে চিহ্নিত করুন'}
