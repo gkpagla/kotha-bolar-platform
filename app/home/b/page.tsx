@@ -15,7 +15,7 @@ import { taka } from '@/lib/money';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import CallPanel from '@/components/call-panel';
-import { registerCallPush, unlockRingtone } from '@/lib/web-push';
+import { registerCallPush, supportsPush, unlockRingtone } from '@/lib/web-push';
 
 function ListenerDashboard() {
   const { profile, signOut } = useAuth();
@@ -30,6 +30,7 @@ function ListenerDashboard() {
   const [isBusy, setIsBusy] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState('');
+  const [notificationPrompt, setNotificationPrompt] = useState<'ask' | 'blocked' | 'unsupported' | 'retry' | null>(null);
 
   const loadWallet = useCallback(async () => {
     if (!profile?.id) return;
@@ -133,21 +134,29 @@ function ListenerDashboard() {
     return () => { void supabase.removeChannel(channel); };
   }, [profile?.id]);
 
-  const toggleOnline = async () => {
+  const toggleOnline = async (fromPrompt = false) => {
     if (!profile?.id || statusLoading || isBusy) return;
+
+    const nextStatus = !isOnline;
+    if (nextStatus && !fromPrompt) {
+      if (!supportsPush()) { setNotificationPrompt('unsupported'); return; }
+      if (Notification.permission === 'denied') { setNotificationPrompt('blocked'); return; }
+      if (Notification.permission === 'default') { setNotificationPrompt('ask'); return; }
+    }
 
     setStatusLoading(true);
     setStatusError('');
 
-    const nextStatus = !isOnline;
     if (nextStatus) {
       unlockRingtone();
       if (!await registerCallPush(true).catch(() => false)) {
-        setStatusError('অনলাইন হতে এই সাইটের কল নোটিফিকেশনের অনুমতি দিন।');
+        setNotificationPrompt(Notification.permission === 'denied' ? 'blocked'
+          : Notification.permission === 'default' ? 'ask' : 'retry');
         setStatusLoading(false);
         return;
       }
     }
+    setNotificationPrompt(null);
 
     const { error } = await supabase
       .from('presence')
@@ -271,7 +280,7 @@ function ListenerDashboard() {
             </p>
 
             <button
-              onClick={toggleOnline}
+              onClick={() => void toggleOnline()}
               disabled={statusLoading || isBusy}
               className={`mt-4 w-full py-3 rounded-xl text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50 ${
                 isOnline ? 'bg-gray-600' : 'bg-green-600'
@@ -287,6 +296,34 @@ function ListenerDashboard() {
             )}
           </div>
         </section>
+
+        {notificationPrompt && (
+          <div className="fixed inset-0 z-[85] grid place-items-center bg-black/60 p-4">
+            <section lang="en" role="dialog" aria-modal="true" aria-labelledby="call-notification-title"
+              className="w-full max-w-sm rounded-2xl bg-white p-5 text-slate-900">
+              <h2 id="call-notification-title" className="text-lg font-bold">Allow call notifications</h2>
+              <p className="mt-2 text-sm text-slate-700">
+                {notificationPrompt === 'blocked'
+                  ? 'Notifications are blocked. Open your browser’s site settings, allow Notifications for this site, then tap Go Online again.'
+                  : notificationPrompt === 'unsupported'
+                    ? 'This browser does not support call notifications. Open this site in Chrome on Android and tap Go Online.'
+                    : notificationPrompt === 'retry'
+                      ? 'We could not finish setting up call notifications. Please try again.'
+                      : 'Allow notifications to receive calls while you are away from this page.'}
+              </p>
+              <div className="mt-4 flex justify-end gap-3">
+                <button type="button" disabled={statusLoading} className="min-h-11 px-3"
+                  onClick={() => setNotificationPrompt(null)}>{notificationPrompt === 'blocked' || notificationPrompt === 'unsupported' ? 'Got it' : 'Cancel'}</button>
+                {(notificationPrompt === 'ask' || notificationPrompt === 'retry') && (
+                  <button type="button" disabled={statusLoading} onClick={() => void toggleOnline(true)}
+                    className="min-h-11 rounded-lg bg-green-700 px-4 font-semibold text-white disabled:opacity-50">
+                    {statusLoading ? 'Setting up…' : notificationPrompt === 'retry' ? 'Try again' : 'Allow notifications'}
+                  </button>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
 
         {/* Earning rate */}
         <section className="bg-white rounded-2xl p-4 border border-violet-100 flex items-center gap-4">

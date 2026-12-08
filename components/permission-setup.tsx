@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { registerCallPush, supportsPush, unlockRingtone } from '@/lib/web-push';
 
 export default function PermissionSetup() {
   const { profile } = useAuth();
+  const pathname = usePathname();
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [shared, setShared] = useState(false);
@@ -59,7 +61,7 @@ export default function PermissionSetup() {
     }, () => setMessage('লোকেশন শেয়ার করা হয়নি। অন্য ফিচার ব্যবহার করতে পারবেন।'), { timeout: 8000 });
   }
 
-  const showPush = permission !== null && permission !== 'granted' && !dismissed;
+  const showPush = pathname !== '/home/b' && permission !== null && permission !== 'granted' && !dismissed;
   const showLocation = role === 'b' && !shared && !dismissedLocation;
   if (!showPush && !showLocation && !message) return null;
   return <aside className="mx-auto max-w-lg space-y-2 px-4 pt-3">
