@@ -21,6 +21,13 @@ export function CashReview({ request, withdrawal = false, onUpdated }: { request
   const [message, setMessage] = useState('');
   const due = !withdrawal || Boolean(request.due_on && request.due_on <= new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Dhaka' }).format(new Date()));
 
+  const status = withdrawal && request.status === 'approved' ? 'অনুমোদিত · টাকা পাঠানো হয়নি'
+    : withdrawal && request.status === 'paid' ? 'সম্পন্ন · টাকা পাঠানো হয়েছে'
+    : !withdrawal && (request.status === 'approved' || request.status === 'paid') ? 'সম্পন্ন'
+    : states[request.status] ?? request.status;
+  const tone = request.status === 'rejected' ? 'bg-rose-50 text-rose-800'
+    : request.status === 'pending' || (withdrawal && request.status === 'approved') ? 'bg-amber-50 text-amber-900' : 'bg-teal-50 text-teal-900';
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!mode || saving) return;
@@ -37,25 +44,30 @@ export function CashReview({ request, withdrawal = false, onUpdated }: { request
   }
 
   return <div className="rounded-xl border border-slate-200 p-3.5">
-    <p className="font-semibold">{request.nickname && request.nickname + ' · '}{taka(request.paisa)} · {states[request.status]}</p>
-    {request.account && <p className="mt-1 break-all text-sm text-slate-700">{methods[request.method ?? '']} · {request.account}</p>}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-xl font-bold">{taka(request.paisa)}</p>
+      <p className={`rounded-full px-3 py-1 text-xs font-semibold ${tone}`}>{status}</p>
+    </div>
+    {request.nickname && <p className="mt-1 break-words font-semibold">{request.nickname}</p>}
+    {(request.method || request.account) && <p className="mt-1 break-all text-sm text-slate-700">{[methods[request.method ?? ''] ?? request.method, request.account].filter(Boolean).join(' · ')}</p>}
     {request.due_on && <p className="mt-1 text-sm text-slate-600">পরিশোধের দিন {date.format(new Date(request.due_on + 'T00:00:00Z'))}</p>}
-    {request.ref && <p className="text-sm text-slate-700">TrxID {request.ref}</p>}
+    {request.ref && <p className="break-all text-sm text-slate-700">TrxID {request.ref}</p>}
+    {request.status === 'pending' && <p className="mt-2 text-sm font-semibold">{!withdrawal ? 'করণীয়: পেমেন্ট যাচাই করে অনুমোদন বা বাতিল করুন।' : due ? 'করণীয়: টাকা পাঠিয়ে পরিশোধ রেকর্ড করুন, অথবা বাতিল করুন।' : 'পরিশোধ রেকর্ড করার দিন এখনও নির্ধারিত বা উপস্থিত নয়।'}</p>}
     {request.status === 'pending' && (mode ? <form onSubmit={save} className="mt-3 grid gap-2">
       {mode === 'approve' ? <>
         {!withdrawal && <label className="grid gap-1 text-sm">পেমেন্ট মাধ্যম
-          <select name="method" className="rounded border p-2">{Object.entries(methods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+          <select name="method" className="min-h-11 rounded border p-2">{Object.entries(methods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
         </label>}
-        <label className="grid gap-1 text-sm">পেমেন্ট TrxID<input name="reference" pattern="[A-Za-z0-9]{4,40}" required className="rounded border p-2" /></label>
-        <label className="flex gap-2 text-sm"><input type="checkbox" required />{withdrawal ? 'নির্ধারিত অ্যাকাউন্টে টাকা পাঠিয়েছি।' : 'পেমেন্ট অ্যাপে সঠিক পরিমাণ জমা হয়েছে।'}</label>
+        <label className="grid gap-1 text-sm">পেমেন্ট TrxID<input name="reference" pattern="[A-Za-z0-9]{4,40}" required className="min-h-11 rounded border p-2" /></label>
+        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" required className="size-5 shrink-0" />{withdrawal ? 'নির্ধারিত অ্যাকাউন্টে টাকা পাঠিয়েছি।' : 'পেমেন্ট অ্যাপে সঠিক পরিমাণ জমা হয়েছে।'}</label>
       </> : <p className="text-sm">{withdrawal ? 'রিকোয়েস্ট বাতিল করে টাকা ওয়ালেটে ফেরত দেবেন?' : 'জমার রিকোয়েস্ট বাতিল করবেন?'}</p>}
       <div className="flex flex-wrap gap-2">
-        <button disabled={saving} className="rounded bg-teal-800 px-3 py-2 text-sm font-semibold text-white">নিশ্চিত করুন</button>
-        <button type="button" disabled={saving} className="rounded border px-3 py-2 text-sm" onClick={() => setMode(undefined)}>ফিরুন</button>
+        <button disabled={saving} className="min-h-11 flex-1 rounded bg-teal-800 px-3 py-2 text-sm font-semibold text-white">নিশ্চিত করুন</button>
+        <button type="button" disabled={saving} className="min-h-11 flex-1 rounded border px-3 py-2 text-sm" onClick={() => setMode(undefined)}>ফিরুন</button>
       </div>
     </form> : <div className="mt-3 flex flex-wrap gap-2">
-      {due && <button type="button" className="rounded bg-teal-800 px-3 py-2 text-sm text-white" onClick={() => setMode('approve')}>{withdrawal ? 'পরিশোধ রেকর্ড করুন' : 'টাকা জমা অনুমোদন'}</button>}
-      <button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => setMode('reject')}>বাতিল</button>
+      {due && <button type="button" className="min-h-11 flex-1 rounded bg-teal-800 px-3 py-2 text-sm text-white" onClick={() => setMode('approve')}>{withdrawal ? 'পরিশোধ রেকর্ড করুন' : 'টাকা জমা অনুমোদন'}</button>}
+      <button type="button" className="min-h-11 flex-1 rounded border px-3 py-2 text-sm" onClick={() => setMode('reject')}>বাতিল</button>
     </div>)}
     {message && <p role="alert" className="mt-2 text-sm text-rose-800">{message}</p>}
   </div>;
@@ -66,6 +78,10 @@ export function CashQueue({ kind, refresh, userId }: { kind: 'deposit' | 'withdr
   const [revision, setRevision] = useState(0);
   const [rows, setRows] = useState<CashRequest[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [filter, setFilter] = useState('all');
+  const filters = [['all', 'সব'], ['pending', 'অপেক্ষমাণ'], ...(kind === 'withdrawal' ? [['unpaid', 'অনুমোদিত, টাকা বাকি']] : []), ['done', 'সম্পন্ন'], ['rejected', 'বাতিল']];
+  const matches = (status: string) => filter === 'all' || filter === (status === 'approved'
+    ? (kind === 'withdrawal' ? 'unpaid' : 'done') : status === 'paid' ? 'done' : status);
 
   useEffect(() => {
     let active = true;
@@ -87,15 +103,24 @@ export function CashQueue({ kind, refresh, userId }: { kind: 'deposit' | 'withdr
   }, [kind, offset, refresh, revision, userId]);
 
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-    <h3 className="font-bold">{kind === 'deposit' ? 'টাকা জমার রিকোয়েস্ট' : 'ম্যানুয়াল উত্তোলন'}</h3>
+    <h3 className="font-bold">{kind === 'deposit' ? 'Group A · টাকা জমার রিকোয়েস্ট' : 'Group B · ম্যানুয়াল উত্তোলন'}</h3>
     {kind === 'withdrawal' && !userId && <p className="text-sm text-slate-600">পরিশোধের দিন মাসের ১০, ২০ ও ৩০। ফেব্রুয়ারিতে মাসের শেষ দিন।</p>}
-    {failed ? <p role="alert" className="text-sm text-rose-800">রিকোয়েস্ট লোড হয়নি।</p> : !rows ? <p className="text-sm">লোড হচ্ছে…</p>
-      : !rows.length ? <p className="text-sm text-slate-600">কোনো রিকোয়েস্ট নেই।</p> : rows.map((row) => (
-        <CashReview key={row.id} request={row} withdrawal={kind==='withdrawal'} onUpdated={() => setRevision((n) => n+1)} />
-      ))}
+    <div role="group" aria-label="স্ট্যাটাস ফিল্টার" className="flex flex-wrap gap-2">
+      {filters.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}
+        className={`min-h-11 rounded-full border px-3 text-sm ${filter === value ? 'border-teal-800 bg-teal-800 text-white' : 'border-slate-200'}`}>{label}</button>)}
+    </div>
+    <p className="text-xs text-slate-600">ফিল্টার শুধু এই পাতায় লোড হওয়া রিকোয়েস্টে কাজ করে।</p>
+    {failed ? <p role="alert" className="text-sm text-rose-800">রিকোয়েস্ট লোড হয়নি। <button type="button" className="min-h-11 px-2 underline" onClick={() => setRevision((n) => n+1)}>আবার চেষ্টা করুন</button></p> : !rows ? <p className="text-sm">লোড হচ্ছে…</p>
+      : !rows.length ? <p className="text-sm text-slate-600">কোনো রিকোয়েস্ট নেই।</p> : <>
+        {!rows.some((row) => matches(row.status)) && <p className="text-sm text-slate-600">এই পাতায় এই স্ট্যাটাসের কোনো রিকোয়েস্ট নেই।</p>}
+        {/* Hidden, not removed, so an open review form survives a filter change. */}
+        {rows.map((row) => <div key={row.id} hidden={!matches(row.status)}>
+          <CashReview request={row} withdrawal={kind==='withdrawal'} onUpdated={() => setRevision((n) => n+1)} />
+        </div>)}
+      </>}
     {(offset > 0 || (userId ? rows?.length === 25 : (rows?.[0]?.total ?? 0) > offset+25)) && <div className="flex justify-between gap-2">
-      <button type="button" disabled={offset===0} onClick={() => setOffset(offset-25)} className="rounded border px-3 py-1.5 text-sm disabled:opacity-40">আগের</button>
-      <button type="button" disabled={userId ? rows?.length !== 25 : (rows?.[0]?.total ?? 0) <= offset+25} onClick={() => setOffset(offset+25)} className="rounded border px-3 py-1.5 text-sm disabled:opacity-40">পরের</button>
+      <button type="button" disabled={offset===0} onClick={() => setOffset(offset-25)} className="min-h-11 flex-1 rounded border px-3 py-1.5 text-sm disabled:opacity-40">আগের</button>
+      <button type="button" disabled={userId ? rows?.length !== 25 : (rows?.[0]?.total ?? 0) <= offset+25} onClick={() => setOffset(offset+25)} className="min-h-11 flex-1 rounded border px-3 py-1.5 text-sm disabled:opacity-40">পরের</button>
     </div>}
   </section>;
 }
