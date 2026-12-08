@@ -105,6 +105,13 @@ type Tier = { min_minutes: number; paisa: number };
 type Bonus = { user_id: string; nickname: string; paid_seconds: number; bonus_paisa: number; awarded: boolean };
 
 export default function AdminCash({ refresh }: { refresh: number }) {
+  return <div className="space-y-4">
+    <CashQueue kind="deposit" refresh={refresh} />
+    <CashQueue kind="withdrawal" refresh={refresh} />
+  </div>;
+}
+
+export function AdminCashSettings({ refresh }: { refresh: number }) {
   const [rates, setRates] = useState<Rate[]>([]);
   const [totals, setTotals] = useState<{kind:string;paisa:number}[]>([]);
   const [tiers, setTiers] = useState<Tier[]>([]);
@@ -209,7 +216,5 @@ export default function AdminCash({ refresh }: { refresh: number }) {
       </div>
       {bonus && <ul className="divide-y text-sm">{bonus.map((row) => <li key={row.user_id} className="py-2">{row.nickname} · {number.format(Math.floor(row.paid_seconds/60))} মিনিট · {taka(row.bonus_paisa)}{row.awarded && ' · জমা হয়েছে'}</li>)}</ul>}
     </section>
-    <CashQueue kind="deposit" refresh={refresh} />
-    <CashQueue kind="withdrawal" refresh={refresh} />
   </div>;
 }

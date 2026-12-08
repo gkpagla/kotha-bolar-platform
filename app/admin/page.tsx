@@ -7,7 +7,7 @@ import {
   Flag, Inbox, LayoutDashboard, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users,
 } from 'lucide-react';
 
-import AdminCash, { CashQueue } from '@/components/admin-cash';
+import AdminCash, { AdminCashSettings, CashQueue } from '@/components/admin-cash';
 import AdminUserDirectory from '@/components/admin-user-directory';
 import { RequireAuth } from '@/components/tab-bar';
 import SupportChat from '@/components/support-chat';
@@ -346,7 +346,10 @@ function AdminContent() {
           {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); setView('inbox'); }} />}
           {view === 'payouts' && <AdminCash refresh={refresh} />}
           {view === 'reports' && <ReportsList refresh={refresh} />}
-          {view === 'settings' && <AdminPasswordForm />}
+          {view === 'settings' && <div className="space-y-4">
+            <AdminCashSettings refresh={refresh} />
+            <AdminPasswordForm />
+          </div>}
         </main>
       </div>
     </div>
