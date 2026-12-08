@@ -15,7 +15,7 @@ import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { taka } from '@/lib/money';
 
-type View = 'dashboard' | 'inbox' | 'users' | 'payouts' | 'reports' | 'settings';
+type View = 'dashboard' | 'inbox' | 'users' | 'payouts' | 'reports' | 'calls' | 'settings';
 
 type Report = { id: string; reason: string; status: string; created_at: string };
 
@@ -25,6 +25,7 @@ const views = [
   { id: 'users', label: 'ইউজার', icon: Users },
   { id: 'payouts', label: 'টাকার হিসাব', icon: ArrowDownToLine },
   { id: 'reports', label: 'রিপোর্ট', icon: Flag },
+  { id: 'calls', label: 'কলের হিসাব', icon: LayoutDashboard },
   { id: 'settings', label: 'সেটিংস', icon: Settings2 },
 ] as const;
 
@@ -283,6 +284,56 @@ function AdminDashboard({ refresh }: { refresh: number }) {
   </section>;
 }
 
+type CallReport = {
+  id: string; media: string; closed_at: string; media_at: string | null;
+  stop_at: string | null; paid_seconds: number | null;
+  charge: number; earning: number; platform: number;
+};
+
+function CallReports({ refresh }: { refresh: number }) {
+  const [rows, setRows] = useState<CallReport[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setFailed(false);
+      const calls = await supabase.from('cash_dispatches')
+        .select('id,media,closed_at,media_at,stop_at,paid_seconds')
+        .eq('state', 'closed').not('accepted_at', 'is', null)
+        .order('closed_at', { ascending: false }).limit(30);
+      if (!active) return;
+      if (calls.error) { setFailed(true); return; }
+      if (!calls.data.length) { setRows([]); return; }
+      const ledger = await supabase.from('cash_ledger').select('source,kind,paisa')
+        .in('source', calls.data.map((call) => call.id)).in('kind', ['charge', 'earning', 'platform']);
+      if (!active) return;
+      if (ledger.error) { setFailed(true); return; }
+      setRows(calls.data.map((call) => {
+        const entries = ledger.data.filter((entry) => entry.source === call.id);
+        const amount = (kind: string) => Number(entries.find((entry) => entry.kind === kind)?.paisa ?? 0);
+        return { ...call, charge: -amount('charge'), earning: amount('earning'), platform: amount('platform') };
+      }));
+    }
+    void load();
+    return () => { active = false; };
+  }, [refresh]);
+  return <section className="rounded-2xl border bg-white p-4">
+    <h2 className="font-bold">সাম্প্রতিক ৩০টি গ্রহণ করা কল</h2>
+    {failed && <p role="alert" className="mt-3 text-sm text-rose-800">কলের হিসাব লোড হয়নি।</p>}
+    {!failed && rows === null && <p className="mt-3 text-sm">লোড হচ্ছে…</p>}
+    {rows?.length === 0 && <p className="mt-3 text-sm">কোনো কল পাওয়া যায়নি।</p>}
+    <ul className="mt-3 divide-y">{rows?.map((row) => {
+      const end = Math.min(Date.parse(row.closed_at), row.stop_at ? Date.parse(row.stop_at) : Infinity);
+      const duration = row.media_at ? Math.max(0, Math.floor((end - Date.parse(row.media_at)) / 1000)) : 0;
+      return <li key={row.id} className="py-3 text-sm">
+        <p className="font-semibold">{row.media === 'video' ? 'ভিডিও' : 'ভয়েস'} · {date.format(new Date(row.closed_at))}</p>
+        <p>{row.media_at ? `সংযুক্ত ${duration} সেকেন্ড · পেইড ${row.paid_seconds ?? 0} সেকেন্ড` : 'মিডিয়া সংযোগ হয়নি'}</p>
+        <p>চার্জ {taka(row.charge)} · শ্রোতার আয় {taka(row.earning)} · প্ল্যাটফর্মের নিট আয় {taka(row.platform)}</p>
+      </li>;
+    })}</ul>
+  </section>;
+}
+
 function AdminContent() {
   const { profile, signOut } = useAuth();
   const router = useRouter();
@@ -346,6 +397,7 @@ function AdminContent() {
           {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); setView('inbox'); }} />}
           {view === 'payouts' && <AdminCash refresh={refresh} />}
           {view === 'reports' && <ReportsList refresh={refresh} />}
+          {view === 'calls' && <CallReports refresh={refresh} />}
           {view === 'settings' && <div className="space-y-4">
             <AdminCashSettings refresh={refresh} />
             <AdminPasswordForm />
