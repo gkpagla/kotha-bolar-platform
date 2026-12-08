@@ -304,7 +304,8 @@ function ListenerDashboard() {
             <h3 className="font-bold text-sm">আয়ের হার</h3>
             <p className="text-xs text-gray-500 mt-1">
               {listenerRates
-                ? `প্রতি সংযুক্ত সেকেন্ডে আয়: অডিও ৳${new Intl.NumberFormat('bn-BD', { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(listenerRates.audio / 6000)} · ভিডিও ৳${new Intl.NumberFormat('bn-BD', { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(listenerRates.video / 6000)}। কথা বলার সময় অনুযায়ী আয় জমা হবে।`
+                ? <>অডিও {taka(listenerRates.audio)}/মিনিট · ভিডিও {taka(listenerRates.video)}/মিনিট
+                  <span className="block mt-1 text-[11px]">আপনার আয় কথার সময় অনুযায়ী প্রতি সেকেন্ডে জমা হবে।</span></>
                 : 'আয়ের হার লোড হচ্ছে…'}
             </p>
           </div>
