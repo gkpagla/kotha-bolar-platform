@@ -272,8 +272,21 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
       setReceipt('');
       setPrepError(null);
     }
+    let reserved = false;
+    const token = accept ? crypto.randomUUID() : null;
     try {
       if (accept) {
+        const reservation = await supabase.rpc('cash_reserve_call_answer', { p_dispatch: offer.dispatch_id, p_token: token });
+        if (reservation.error) throw new Error('কল গ্রহণ করা যায়নি। আবার চেষ্টা করুন।');
+        if (reservation.data === 'held') throw new Error('অন্য একজন কলটি গ্রহণ করছেন। কলটি খোলা থাকলে আবার চেষ্টা করুন।');
+        if (reservation.data !== 'reserved') {
+          setIncoming((current) => current?.dispatch_id === offer.dispatch_id ? null : current);
+          setBusy(false);
+          setStatus(reservation.data === 'taken' ? 'অন্য একজন কলটি গ্রহণ করেছেন।' : 'রিকোয়েস্টটি আর উপলব্ধ নেই।');
+          return;
+        }
+        reserved = true;
+        if (!activeRef.current) return;
         setStatus('ক্যামেরা ও মাইক প্রস্তুত হচ্ছে…');
         const stream = await captureCallMedia(offer.media === 'video');
         if (!activeRef.current) {
@@ -282,7 +295,9 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         }
         localStreamRef.current = stream;
       }
-      const { data, error } = await supabase.rpc('cash_answer_call', { p_dispatch: offer.dispatch_id, p_accept: accept });
+      const { data, error } = accept
+        ? await supabase.rpc('cash_confirm_call_answer', { p_dispatch: offer.dispatch_id, p_token: token })
+        : await supabase.rpc('cash_answer_call', { p_dispatch: offer.dispatch_id, p_accept: false });
       setIncoming(null);
       if (accept && !error && typeof data === 'string') {
         if (!activeRef.current) {
@@ -306,6 +321,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
       setStatus(message);
       if (accept) setPrepError({ id: offer.dispatch_id, message });
     } finally {
+      if (reserved) void supabase.rpc('cash_reserve_call_answer', { p_dispatch: offer.dispatch_id, p_token: token, p_release: true }).then(() => undefined, () => undefined);
       preparing.current = false;
     }
   };
