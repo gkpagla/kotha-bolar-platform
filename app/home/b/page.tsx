@@ -31,6 +31,7 @@ function ListenerDashboard() {
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState('');
   const [notificationPrompt, setNotificationPrompt] = useState<'ask' | 'blocked' | 'unsupported' | 'retry' | null>(null);
+  const [pushReady, setPushReady] = useState(false);
 
   const loadWallet = useCallback(async () => {
     if (!profile?.id) return;
@@ -134,11 +135,11 @@ function ListenerDashboard() {
     return () => { void supabase.removeChannel(channel); };
   }, [profile?.id]);
 
-  const toggleOnline = async (fromPrompt = false) => {
+  const toggleOnline = async (choice?: 'allow' | 'skip') => {
     if (!profile?.id || statusLoading || isBusy) return;
 
-    const nextStatus = !isOnline;
-    if (nextStatus && !fromPrompt) {
+    const nextStatus = choice ? true : !isOnline;
+    if (nextStatus && !choice) {
       if (!supportsPush()) { setNotificationPrompt('unsupported'); return; }
       if (Notification.permission === 'denied') { setNotificationPrompt('blocked'); return; }
       if (Notification.permission === 'default') { setNotificationPrompt('ask'); return; }
@@ -149,11 +150,15 @@ function ListenerDashboard() {
 
     if (nextStatus) {
       unlockRingtone();
-      if (!await registerCallPush(true).catch(() => false)) {
-        setNotificationPrompt(Notification.permission === 'denied' ? 'blocked'
-          : Notification.permission === 'default' ? 'ask' : 'retry');
-        setStatusLoading(false);
-        return;
+      if (choice !== 'skip') {
+        const registered = await registerCallPush(true).catch(() => false);
+        setPushReady(registered);
+        if (!registered) {
+          setNotificationPrompt(Notification.permission === 'denied' ? 'blocked'
+            : Notification.permission === 'default' ? 'ask' : 'retry');
+          setStatusLoading(false);
+          return;
+        }
       }
     }
     setNotificationPrompt(null);
@@ -294,30 +299,40 @@ function ListenerDashboard() {
             {statusError && (
               <p className="text-xs text-red-500 mt-3">{statusError}</p>
             )}
+            {isOnline && !pushReady && (
+              <button type="button" onClick={() => setNotificationPrompt(!supportsPush() ? 'unsupported'
+                : Notification.permission === 'denied' ? 'blocked' : 'ask')}
+                className="mt-3 text-sm font-semibold text-indigo-700 underline">
+                পেজের বাইরেও কল পেতে নোটিফিকেশন চালু করুন
+              </button>
+            )}
           </div>
         </section>
 
         {notificationPrompt && (
           <div className="fixed inset-0 z-[85] grid place-items-center bg-black/60 p-4">
-            <section lang="en" role="dialog" aria-modal="true" aria-labelledby="call-notification-title"
+            <section lang="bn" role="dialog" aria-modal="true" aria-labelledby="call-notification-title"
               className="w-full max-w-sm rounded-2xl bg-white p-5 text-slate-900">
-              <h2 id="call-notification-title" className="text-lg font-bold">Allow call notifications</h2>
+              <h2 id="call-notification-title" className="text-lg font-bold">পেজের বাইরেও কল পেতে নোটিফিকেশন চালু করুন</h2>
               <p className="mt-2 text-sm text-slate-700">
-                {notificationPrompt === 'blocked'
-                  ? 'Notifications are blocked. Open your browser’s site settings, allow Notifications for this site, then tap Go Online again.'
-                  : notificationPrompt === 'unsupported'
-                    ? 'This browser does not support call notifications. Open this site in Chrome on Android and tap Go Online.'
-                    : notificationPrompt === 'retry'
-                      ? 'We could not finish setting up call notifications. Please try again.'
-                      : 'Allow notifications to receive calls while you are away from this page.'}
+                অন্য কাজের মাঝেও কল ধরতে ও আয়ের সুযোগ ধরে রাখতে নোটিফিকেশন চালু করুন। বন্ধ থাকলে পেজ ছাড়ার পর কল মিস হতে পারে।
               </p>
+              {notificationPrompt === 'blocked' && <ol className="mt-3 list-decimal space-y-1 rounded-lg bg-slate-100 py-3 pl-8 pr-3 text-sm">
+                <li>Chrome-এ সাইটের ঠিকানার বাঁ পাশে সাইট সেটিংস আইকনে চাপুন।</li>
+                <li><strong>Permissions → Notifications → Allow</strong> চাপুন।</li>
+                <li>এই পেজে ফিরে <strong>আবার যাচাই করুন</strong> চাপুন।</li>
+              </ol>}
+              {notificationPrompt === 'unsupported' && <p className="mt-3 text-sm">এই ব্রাউজারে Push চালু করা যাচ্ছে না। Android-এ Chrome দিয়ে সাইটটি খুলে দেখুন।</p>}
+              {notificationPrompt === 'retry' && <p className="mt-3 text-sm">নোটিফিকেশন সেটআপ সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।</p>}
               <div className="mt-4 flex justify-end gap-3">
                 <button type="button" disabled={statusLoading} className="min-h-11 px-3"
-                  onClick={() => setNotificationPrompt(null)}>{notificationPrompt === 'blocked' || notificationPrompt === 'unsupported' ? 'Got it' : 'Cancel'}</button>
-                {(notificationPrompt === 'ask' || notificationPrompt === 'retry') && (
-                  <button type="button" disabled={statusLoading} onClick={() => void toggleOnline(true)}
+                  onClick={() => { if (isOnline) setNotificationPrompt(null); else void toggleOnline('skip'); }}>
+                  {isOnline ? 'পরে' : 'পরে, এখন অনলাইন'}
+                </button>
+                {notificationPrompt !== 'unsupported' && (
+                  <button type="button" disabled={statusLoading} onClick={() => void toggleOnline('allow')}
                     className="min-h-11 rounded-lg bg-green-700 px-4 font-semibold text-white disabled:opacity-50">
-                    {statusLoading ? 'Setting up…' : notificationPrompt === 'retry' ? 'Try again' : 'Allow notifications'}
+                    {statusLoading ? 'অপেক্ষা করুন…' : notificationPrompt === 'blocked' || notificationPrompt === 'retry' ? 'আবার যাচাই করুন' : 'নোটিফিকেশন চালু করুন'}
                   </button>
                 )}
               </div>
