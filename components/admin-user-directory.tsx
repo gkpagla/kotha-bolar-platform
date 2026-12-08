@@ -84,7 +84,7 @@ function ManualCredit({ user, onCredit }: { user: UserRow; onCredit: () => void 
   );
 }
 
-export default function AdminUserDirectory({ refresh, onChat }: { refresh: number; onChat: (userId: string, nickname: string) => void }) {
+export default function AdminUserDirectory({ refresh, onChat, fixedGroup }: { refresh: number; fixedGroup?: 'a' | 'b'; onChat: (userId: string, nickname: string) => void }) {
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState('');
   const [group, setGroup] = useState('');
@@ -105,7 +105,7 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
     let active = true;
     setLoading(true);
     setLoadError(false);
-    void supabase.rpc('admin_cash_users', { p_search: search, p_group: group, p_offset: offset })
+    void supabase.rpc('admin_cash_users', { p_search: search, p_group: fixedGroup ?? group, p_offset: offset })
       .then(({ data, error }) => {
         if (!active) return;
         setUsers(Array.isArray(data) ? data as UserRow[] : []);
@@ -113,7 +113,7 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
         setLoading(false);
       });
     return () => { active = false; };
-  }, [search, group, offset, refresh, activityRevision]);
+  }, [search, group, fixedGroup, offset, refresh, activityRevision]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -156,19 +156,19 @@ export default function AdminUserDirectory({ refresh, onChat }: { refresh: numbe
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <section className={`min-w-0 rounded-2xl border border-slate-200 bg-white ${selected ? 'hidden lg:block' : ''}`}>
         <div className="border-b border-slate-100 p-4 sm:p-5">
-          <h2 className="text-lg font-bold text-slate-900">সব ইউজার</h2>
+          <h2 className="text-lg font-bold text-slate-900">{fixedGroup ? 'ইউজার তালিকা' : 'সব ইউজার'}</h2>
           <form onSubmit={filter} className="mt-3 flex gap-2">
             <input aria-label="নাম বা আইডি" placeholder="নাম বা আইডি দিয়ে খুঁজুন" value={draft} onChange={(event) => setDraft(event.target.value)}
               maxLength={100} className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm" />
             <button aria-label="খুঁজুন" className="rounded-lg bg-slate-900 px-3.5 text-white"><Search size={17} /></button>
           </form>
-          <label className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+          {!fixedGroup && <label className="mt-3 flex items-center gap-2 text-sm text-slate-600">
             গ্রুপ
             <select value={group} onChange={(event) => { setGroup(event.target.value); setOffset(0); setSelectedId(null); }}
               className="rounded-lg border border-slate-200 bg-white px-2 py-1.5">
               <option value="">সব গ্রুপ</option><option value="a">গ্রাহক</option><option value="b">শ্রোতা</option><option value="admin">অ্যাডমিন</option>
             </select>
-          </label>
+          </label>}
         </div>
         {loading ? <p role="status" className="p-5 text-sm text-slate-600">তালিকা লোড হচ্ছে…</p>
           : loadError ? <p role="alert" className="p-5 text-sm text-red-700">ইউজার তালিকা লোড করা যায়নি।</p>

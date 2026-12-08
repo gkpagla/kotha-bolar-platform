@@ -2,6 +2,8 @@
 
 import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import AdminGroupLedger from '@/components/admin-group-ledger';
 import {
   ArrowDownToLine, ArrowLeft, ChevronRight,
   Flag, Inbox, LayoutDashboard, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users,
@@ -493,11 +495,19 @@ function AdminContent() {
   const { profile, signOut } = useAuth();
   const router = useRouter();
   const [authorized, setAuthorized] = useState<boolean | null>(null);
-  const payments = usePathname() === '/admin/payments';
+  const pathname = usePathname();
+  const payments = pathname === '/admin/payments';
+  const groupMatch = pathname.match(/^\/admin\/groups\/(a|b)(?:\/(users|ledger))?$/);
+  const group = groupMatch?.[1] === 'a' ? 'a' : groupMatch?.[1] === 'b' ? 'b' : undefined;
+  const groupSection = groupMatch?.[2];
   const search = useSearchParams();
-  const view = payments ? 'payouts' : views.find(({ id }) => id !== 'payouts' && id === search.get('view'))?.id ?? 'dashboard';
+  const view = payments ? 'payouts' : group ? 'users' : views.find(({ id }) => id !== 'payouts' && id === search.get('view'))?.id ?? 'dashboard';
   const cashKind = search.get('kind') === 'withdrawal' ? 'withdrawal' : 'deposit';
-  const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
+  const [selected, setSelected] = useState<{ id: string; name: string } | null>(() => {
+    const user = search.get('user');
+    return search.get('view') === 'inbox' && user && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(user)
+      ? { id: user, name: 'ইউজার' } : null;
+  });
   const [refresh, setRefresh] = useState(0);
 
   function openView(next: View, kind?: CashQueueKind) {
@@ -554,10 +564,29 @@ function AdminContent() {
           ))}
         </nav>
         <main className="min-w-0 p-4 sm:p-7">
-          <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{views.find((item) => item.id === view)?.label}</h1></div>
+          <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{group ? `গ্রুপ ${group.toUpperCase()}${groupSection === 'users' ? ' · ইউজার তালিকা' : groupSection === 'ledger' ? ' · লেনদেনের হিসাব' : ''}` : views.find((item) => item.id === view)?.label}</h1></div>
           {view === 'dashboard' && <AdminDashboard refresh={refresh} onOpen={openView} />}
           {view === 'inbox' && <SupportInbox refresh={refresh} selected={selected} onSelect={setSelected} />}
-          {view === 'users' && <AdminUserDirectory refresh={refresh} onChat={(id, name) => { setSelected({ id, name }); openView('inbox'); }} />}
+          {view === 'users' && <>
+            <nav aria-label="ইউজার গ্রুপ" className="mb-4 flex flex-wrap gap-2">
+              <Link href="/admin?view=users" className="rounded-lg border bg-white px-3 py-2 text-sm">সব ইউজার</Link>
+              {(['a', 'b'] as const).map((item) => <Link key={item} href={`/admin/groups/${item}`}
+                aria-current={group === item ? 'location' : undefined}
+                className={`rounded-lg border px-3 py-2 text-sm font-semibold ${group === item ? 'bg-indigo-950 text-white' : 'bg-white'}`}>
+                গ্রুপ {item.toUpperCase()}
+              </Link>)}
+            </nav>
+            {group && <nav aria-label="গ্রুপের কাজ" className="mb-4 grid grid-cols-2 gap-3 sm:max-w-lg">
+              <Link href={`/admin/groups/${group}/users`} aria-current={groupSection === 'users' ? 'page' : undefined} className="rounded-xl border bg-white p-4 text-sm font-bold aria-[current=page]:border-indigo-700">ইউজার তালিকা</Link>
+              <Link href={`/admin/groups/${group}/ledger`} aria-current={groupSection === 'ledger' ? 'page' : undefined} className="rounded-xl border bg-white p-4 text-sm font-bold aria-[current=page]:border-indigo-700">লেনদেনের হিসাব</Link>
+              {!groupSection && <Link href={`/admin/payments?kind=${group === 'a' ? 'deposit' : 'withdrawal'}`} className="rounded-xl border bg-white p-4 text-sm font-bold">{group === 'a' ? 'জমা রিকোয়েস্ট' : 'উত্তোলন রিকোয়েস্ট'}</Link>}
+            </nav>}
+            {group && groupSection === 'ledger' && <AdminGroupLedger key={group} group={group} refresh={refresh} />}
+            {(!group || groupSection === 'users') && <AdminUserDirectory key={group ?? 'all'} fixedGroup={group} refresh={refresh} onChat={(id, name) => {
+              if (group) router.push(`/admin?view=inbox&user=${encodeURIComponent(id)}`);
+              else { setSelected({ id, name }); openView('inbox'); }
+            }} />}
+          </>}
           {view === 'payouts' && <AdminCash refresh={refresh} kind={cashKind} onChange={(kind) => router.replace(`/admin/payments?kind=${kind}`, { scroll: false })} />}
           {view === 'reports' && <ReportsList refresh={refresh} />}
           {view === 'calls' && <CallReports refresh={refresh} />}
