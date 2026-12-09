@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Loader2, MessageCircle, Eye, EyeOff } from 'lucide-react';
+import { Loader2, Eye, EyeOff } from 'lucide-react';
+import Image from 'next/image';
 import { supabase, isSupabaseConfigured, phoneToEmail, pinToPassword, PHONE_REGEX, PIN_REGEX } from '@/lib/supabase';
 import { usePasskeys } from '@/lib/use-passkeys';
 import { useAuth } from '@/lib/auth-context';
@@ -109,7 +110,7 @@ export default function LoginPage() {
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary shadow-lg shadow-primary/30">
-            <MessageCircle className="h-8 w-8 text-primary-foreground" />
+            <Image src="/opurnota-logo.webp" alt="" width={64} height={64} className="rounded-2xl" />
           </div>
           <h1 className="text-2xl font-bold text-foreground">অপূর্নতা</h1>
           <p className="mt-1 text-sm text-muted-foreground">আপনার একাউন্টে লগইন করুন</p>
