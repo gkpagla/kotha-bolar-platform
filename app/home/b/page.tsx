@@ -1,6 +1,8 @@
 
 'use client';
 
+import Image from 'next/image';
+
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -198,7 +200,7 @@ function ListenerDashboard() {
         <div className="max-w-lg mx-auto flex justify-between items-center">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-gradient-to-br from-teal-500 via-emerald-500 to-cyan-600 text-white shadow-md shadow-teal-500/25">
-              <Headphones size={20} />
+              <Image src="/opurnota-logo.webp" alt="" width={40} height={40} className="rounded-[14px]" />
             </div>
             <div>
             <h1 className="text-xl font-extrabold text-teal-900">
