@@ -3,10 +3,11 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import Image from 'next/image';
 import AdminGroupLedger from '@/components/admin-group-ledger';
 import {
   ArrowDownToLine, ArrowLeft, ChevronRight,
-  Flag, Inbox, LayoutDashboard, Loader2, LogOut, RefreshCw, Search, Settings2, ShieldCheck, Users,
+  Flag, Inbox, LayoutDashboard, Loader2, LogOut, RefreshCw, Search, Settings2, Users,
 } from 'lucide-react';
 
 import AdminCash, { AdminCashSettings, CashQueue, type CashQueueKind } from '@/components/admin-cash';
@@ -554,7 +555,7 @@ function AdminContent() {
       <header className="bg-[#101730] text-white">
         <div className="mx-auto flex max-w-[90rem] items-center justify-between gap-4 px-4 py-4 sm:px-7">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-500/25 text-indigo-200 ring-1 ring-inset ring-indigo-300/25"><ShieldCheck size={23} /></span>
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-500/25 text-indigo-200 ring-1 ring-inset ring-indigo-300/25"><Image src="/opurnota-logo.webp" alt="" width={40} height={40} className="rounded-xl" /></span>
             <div className="min-w-0">
               <p className="truncate text-sm font-bold sm:text-base">অপূর্নতা</p>
               <p className="text-xs text-slate-300">অ্যাডমিন প্যানেল</p>

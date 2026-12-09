@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { ShieldCheck } from 'lucide-react';
+import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/lib/auth-context';
@@ -144,7 +144,7 @@ export default function AdminLoginPage() {
   return (
     <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-5 py-10">
       <header className="flex items-center gap-2">
-        <ShieldCheck className="text-primary" aria-hidden="true" />
+        <Image src="/opurnota-logo.webp" alt="" width={24} height={24} className="shrink-0 rounded" />
         <h1 className="text-xl font-bold">অপূর্নতা অ্যাডমিন প্রবেশ</h1>
       </header>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
