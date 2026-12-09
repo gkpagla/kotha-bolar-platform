@@ -221,6 +221,7 @@ function ListenerDashboard() {
       </header>
 
       <div className="max-w-lg mx-auto px-4 pt-4 space-y-4">
+        <a href="/announcements" className="block rounded-xl border border-teal-100 bg-white px-4 py-3 text-sm font-semibold text-teal-900">📢 অপূর্ণতার ঘোষণা</a>
 
         <section className="rounded-[30px] bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-5 text-white shadow-xl shadow-teal-950/15">
           <div className="flex flex-col items-center text-center">

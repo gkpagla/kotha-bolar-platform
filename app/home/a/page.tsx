@@ -164,6 +164,7 @@ function DashboardContent() {
       </header>
 
       <div className="max-w-lg mx-auto px-4 pt-4 space-y-4">
+        <a href="/announcements" className="block rounded-xl border border-teal-100 bg-white px-4 py-3 text-sm font-semibold text-teal-900">📢 অপূর্ণতার ঘোষণা</a>
 
         {/* ONLINE LISTENERS */}
         <section className="relative isolate overflow-hidden rounded-[32px] border border-teal-300/20 bg-gradient-to-br from-[#062C30] via-[#093A3E] to-[#0D4A4E] p-5 text-white shadow-[0_24px_48px_-14px_rgba(6,44,48,0.42)]">
