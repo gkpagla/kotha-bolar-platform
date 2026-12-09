@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
+import Announcements from '@/components/announcements';
 import AdminGroupLedger from '@/components/admin-group-ledger';
 import {
   ArrowDownToLine, ArrowLeft, ChevronRight,
@@ -19,13 +20,14 @@ import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { taka } from '@/lib/money';
 
-type View = 'dashboard' | 'inbox' | 'users' | 'payouts' | 'reports' | 'calls' | 'settings';
+type View = 'dashboard' | 'inbox' | 'users' | 'payouts' | 'reports' | 'calls' | 'settings' | 'announcements';
 
 type Report = { id: string; reason: string; status: string; created_at: string };
 
 const views = [
   { id: 'dashboard', label: 'ড্যাশবোর্ড', icon: LayoutDashboard },
   { id: 'inbox', label: 'লাইভ চ্যাট', icon: Inbox },
+  { id: 'announcements', label: 'ঘোষণা', icon: Inbox },
   { id: 'users', label: 'ইউজার', icon: Users },
   { id: 'payouts', label: 'টাকার হিসাব', icon: ArrowDownToLine },
   { id: 'reports', label: 'রিপোর্ট', icon: Flag },
@@ -510,11 +512,13 @@ function AdminContent() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const pathname = usePathname();
   const payments = pathname === '/admin/payments';
+  const announcements = pathname.startsWith('/admin/announcements');
+  const audience = pathname === '/admin/announcements/listeners' ? 'b' : pathname === '/admin/announcements/guests' ? 'a' : undefined;
   const groupMatch = pathname.match(/^\/admin\/groups\/(a|b)(?:\/(users|ledger))?$/);
   const group = groupMatch?.[1] === 'a' ? 'a' : groupMatch?.[1] === 'b' ? 'b' : undefined;
   const groupSection = groupMatch?.[2];
   const search = useSearchParams();
-  const view = payments ? 'payouts' : group ? 'users' : views.find(({ id }) => id !== 'payouts' && id === search.get('view'))?.id ?? 'dashboard';
+  const view = announcements ? 'announcements' : payments ? 'payouts' : group ? 'users' : views.find(({ id }) => id !== 'payouts' && id !== 'announcements' && id === search.get('view'))?.id ?? 'dashboard';
   const cashKind = search.get('kind') === 'withdrawal' ? 'withdrawal' : 'deposit';
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(() => {
     const user = search.get('user');
@@ -525,6 +529,7 @@ function AdminContent() {
 
   function openView(next: View, kind?: CashQueueKind) {
     if (next === 'payouts') router.push(`/admin/payments${kind ? `?kind=${kind}` : ''}`);
+    else if (next === 'announcements') router.push('/admin/announcements');
     else router.push(next === 'dashboard' ? '/admin' : `/admin?view=${next}`);
   }
 
@@ -579,6 +584,13 @@ function AdminContent() {
         <main className="min-w-0 p-4 sm:p-7">
           <div className="mb-4 sm:mb-6"><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{group ? `গ্রুপ ${group.toUpperCase()}${groupSection === 'users' ? ' · ইউজার তালিকা' : groupSection === 'ledger' ? ' · লেনদেনের হিসাব' : ''}` : views.find((item) => item.id === view)?.label}</h1></div>
           {view === 'dashboard' && <AdminDashboard refresh={refresh} onOpen={openView} />}
+          {view === 'announcements' && <div className="max-w-2xl space-y-4">
+            <nav aria-label="ঘোষণার প্রাপক" className="grid grid-cols-2 gap-2">
+              <Link aria-current={audience === 'a' ? 'page' : undefined} className="rounded-xl border bg-white p-3 font-bold aria-[current=page]:bg-indigo-100" href="/admin/announcements/guests">গ্রুপ A · অতিথি</Link>
+              <Link aria-current={audience === 'b' ? 'page' : undefined} className="rounded-xl border bg-white p-3 font-bold aria-[current=page]:bg-indigo-100" href="/admin/announcements/listeners">গ্রুপ B · শ্রোতা</Link>
+            </nav>
+            {audience ? <Announcements key={audience} audience={audience} publish /> : <p>কাদের জন্য ঘোষণা প্রকাশ করবেন, সেই গ্রুপ বেছে নিন।</p>}
+          </div>}
           {view === 'inbox' && <SupportInbox refresh={refresh} selected={selected} onSelect={setSelected} />}
           {view === 'users' && <>
             <nav aria-label="ইউজার গ্রুপ" className="mb-4 flex flex-wrap gap-2">
