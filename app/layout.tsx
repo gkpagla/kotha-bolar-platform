@@ -8,6 +8,10 @@ export const metadata: Metadata = {
   applicationName: 'Opurnota Admin',
   description: 'রিয়েল-টাইম ভয়েস কল মার্কেটপ্লেস',
   manifest: '/manifest.json',
+  icons: {
+    icon: { url: '/opurnota-app-192.png', sizes: '192x192', type: 'image/png' },
+    apple: '/opurnota-app-192.png',
+  },
   viewport: {
     width: 'device-width',
     initialScale: 1,
