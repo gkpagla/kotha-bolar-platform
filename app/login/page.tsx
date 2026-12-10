@@ -187,10 +187,12 @@ export default function LoginPage() {
             )}
 
             <p className="mt-6 text-center text-sm text-muted-foreground">
-              একাউন্ট নেই?{' '}
               <Link href="/register/guest" className="font-semibold text-primary">
-                রেজিস্টার করুন
+                অতিথি হিসেবে রেজিস্ট্রেশন করুন
               </Link>
+            </p>
+            <p className="mt-1 text-center text-xs text-muted-foreground">
+              এই রেজিস্ট্রেশন ফর্মটি শ্রোতাদের জন্য নয়।
             </p>
           </CardContent>
         </Card>
