@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import InstallApp from '@/components/install-app';
 
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
@@ -154,6 +155,7 @@ function DashboardContent() {
               অপূর্নতা
             </h1>
             <p className="text-xs text-gray-500">স্বাগতম, {profile?.nickname || "বন্ধু"}</p>
+            <InstallApp />
             </div>
           </div>
 

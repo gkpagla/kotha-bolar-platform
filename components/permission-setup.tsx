@@ -1,16 +1,19 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { registerCallPush, supportsPush, unlockRingtone } from '@/lib/web-push';
 
 export default function PermissionSetup() {
   const { profile } = useAuth();
+  const path = usePathname();
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushFailed, setPushFailed] = useState(false);
+  const [pushReady, setPushReady] = useState(false);
   const [locationBusy, setLocationBusy] = useState(false);
   const [shared, setShared] = useState(false);
   const [dismissedLocation, setDismissedLocation] = useState(false);
@@ -21,12 +24,19 @@ export default function PermissionSetup() {
   useEffect(() => {
     setDismissed(false);
     setPushFailed(false);
+    setPushReady(false);
     if (!id || !supportsPush()) {
       setPermission(null);
       return;
     }
     setPermission(Notification.permission);
-    if (Notification.permission === 'granted') void registerCallPush().catch(() => false);
+    let active = true;
+    if (Notification.permission === 'granted') {
+      void registerCallPush().catch(() => false).then((ready) => {
+        if (active) { setPushReady(ready); setPushFailed(!ready); }
+      });
+    }
+    return () => { active = false; };
   }, [id]);
 
   useEffect(() => {
@@ -45,8 +55,10 @@ export default function PermissionSetup() {
     try {
       const ready = await registerCallPush(true);
       setPushFailed(!ready);
+      setPushReady(ready);
     } catch {
       setPushFailed(true);
+      setPushReady(false);
     } finally {
       setPermission(Notification.permission);
       setPushBusy(false);
@@ -86,10 +98,21 @@ export default function PermissionSetup() {
     }, { timeout: 12000, maximumAge: 300000 });
   }
 
-  const showPush = Boolean(id) && permission !== null && (permission !== 'granted' || pushFailed) && !dismissed;
+  const showPush = Boolean(id) && role !== 'b' && permission !== null && (permission !== 'granted' || pushFailed) && !dismissed;
+  const showCallPush = role === 'b' && path === '/home/b' && permission !== null;
   const showLocation = role === 'b' && !shared && !dismissedLocation;
-  if (!showPush && !showLocation && !message) return null;
+  if (!showPush && !showCallPush && !showLocation && !message) return null;
   return <aside className="mx-auto max-w-lg space-y-2 px-4 pt-3">
+    {showCallPush && <section className="rounded-xl border border-teal-100 bg-white/95 px-3 py-2 text-xs text-teal-950">
+      {pushReady ? <p role="status" className="font-semibold">✓ কলের নোটিফিকেশন চালু আছে</p> : <>
+        <button type="button" disabled={pushBusy} onClick={() => void enablePush()}
+          className="min-h-9 rounded-lg bg-teal-700 px-2.5 font-bold text-white disabled:opacity-50">
+          {pushBusy ? 'সেটআপ হচ্ছে…' : permission === 'denied' ? 'অনুমতি আবার যাচাই করুন' : 'কলের নোটিফিকেশন চালু করুন'}
+        </button>
+        {permission === 'denied' && <p className="mt-1">সাইট সেটিংসে নোটিফিকেশনের অনুমতি দিয়ে এখানে আবার যাচাই করুন।</p>}
+        {pushFailed && permission === 'granted' && <p role="status" className="mt-1 text-rose-800">সেটআপ সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।</p>}
+      </>}
+    </section>}
     {showPush && <div className="fixed inset-0 z-[85] grid place-items-center bg-black/60 p-4">
       <section role="dialog" aria-modal="true" aria-labelledby="push-reminder-title" className="w-full max-w-sm rounded-[26px] border border-teal-100 bg-white/95 p-5 text-slate-900 shadow-[0_18px_48px_rgba(6,44,48,0.18)] backdrop-blur-xl">
         <h2 id="push-reminder-title" className="text-lg font-bold">নোটিফিকেশন চালু করুন</h2>

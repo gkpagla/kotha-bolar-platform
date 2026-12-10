@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { AuthProvider } from '@/lib/auth-context';
 import { ServiceWorkerRegistrar } from '@/components/service-worker-registrar';
 import PermissionSetup from '@/components/permission-setup';
+import InstallStrip from '@/components/install-strip';
 
 export const metadata: Metadata = {
   title: 'অপূর্নতা',
@@ -44,7 +45,7 @@ export default function RootLayout({
         className="bg-background text-foreground antialiased"
         style={{ fontFamily: "'Hind Siliguri', 'Noto Sans Bengali', sans-serif" }}
       >
-        <AuthProvider><PermissionSetup />{children}</AuthProvider>
+        <AuthProvider><InstallStrip /><PermissionSetup />{children}</AuthProvider>
         <ServiceWorkerRegistrar />
       </body>
     </html>
