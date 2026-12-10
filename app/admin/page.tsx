@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
+import InstallApp from '@/components/install-app';
 import Announcements from '@/components/announcements';
 import AdminGroupLedger from '@/components/admin-group-ledger';
 import {
@@ -565,6 +566,7 @@ function AdminContent() {
             <div className="min-w-0">
               <p className="truncate text-sm font-bold sm:text-base">অপূর্নতা</p>
               <p className="text-xs text-slate-300">অ্যাডমিন প্যানেল</p>
+              {view === 'dashboard' && <InstallApp />}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
