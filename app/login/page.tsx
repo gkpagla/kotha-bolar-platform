@@ -188,7 +188,7 @@ export default function LoginPage() {
 
             <p className="mt-6 text-center text-sm text-muted-foreground">
               একাউন্ট নেই?{' '}
-              <Link href="/register" className="font-semibold text-primary">
+              <Link href="/register/guest" className="font-semibold text-primary">
                 রেজিস্টার করুন
               </Link>
             </p>
