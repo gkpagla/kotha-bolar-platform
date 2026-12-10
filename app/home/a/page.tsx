@@ -8,7 +8,7 @@ import Link from 'next/link';
 import {
   ArrowUpRight, ChevronRight, CirclePlus, Banknote, Headphones, Wallet, History, Gift, LogOut,
   RefreshCw, User, ShieldCheck, Clock,
-  Circle, Users
+  Circle
 } from 'lucide-react';
 
 import { RequireAuth, TabBar } from '@/components/tab-bar';
@@ -22,6 +22,8 @@ interface Listener {
   nickname: string;
   avatar_url: string | null;
   is_busy: boolean;
+  accepts_audio: boolean;
+  accepts_video: boolean;
 }
 
 function DashboardContent() {
@@ -96,7 +98,7 @@ function DashboardContent() {
     if (!profile?.id) return;
     setListenerLoading(true);
     setListenerError('');
-    const { data, error } = await supabase.rpc('online_listeners');
+    const { data, error } = await supabase.rpc('online_listeners_by_media');
     if (error) setListenerError('Listener তালিকা লোড করা যায়নি।');
     setListeners(Array.isArray(data) ? data : []);
     setListenerLoading(false);
@@ -207,19 +209,17 @@ function DashboardContent() {
             <p className="text-center text-sm text-red-500 py-6">
               {listenerError}
             </p>
-          ) : listeners.length === 0 ? (
-            <div className="text-center py-7">
-              <Users size={32} className="mx-auto text-gray-300 mb-2" />
-              <p className="text-sm font-medium text-gray-600">
-                এই মুহূর্তে কোনো শ্রোতা অনলাইনে নেই।
-              </p>
-              <p className="text-xs text-gray-400 mt-1">
-                শ্রোতা অনলাইন হলে এখানে দেখা যাবে।
-              </p>
-            </div>
           ) : (
-            <div className="mt-5 space-y-3">
-              {listeners.map(listener => (
+            <div className="mt-5 space-y-5">
+              {(['audio', 'video'] as const).map((media) => {
+                const online = listeners.filter((listener) => media === 'audio' ? listener.accepts_audio : listener.accepts_video);
+                const available = online.filter((listener) => !listener.is_busy).length;
+                const number = new Intl.NumberFormat('bn-BD');
+                return <section key={media} className="space-y-3">
+                  <h3 className="text-sm font-bold">{media === 'audio' ? 'অনলাইন অডিও শ্রোতা' : 'অনলাইন ভিডিও শ্রোতা'}</h3>
+                  <p className="text-xs text-gray-600">{number.format(online.length)} জন অনলাইন · {number.format(available)} জন ফ্রি</p>
+                  {online.length === 0 && <p className="text-sm text-gray-500">এখন কোনো শ্রোতা উপলভ্য নেই।</p>}
+                  {online.map(listener => (
                 <div key={listener.id}
                   className="flex items-center justify-between border border-gray-100 rounded-xl p-3">
                   <div className="flex items-center gap-3">
@@ -232,14 +232,16 @@ function DashboardContent() {
                       </p>
                       <p className={`text-xs flex items-center gap-1 mt-1 ${listener.is_busy ? 'text-amber-600' : 'text-emerald-700'}`}>
                         <Circle size={8} fill="currentColor" />
-                        {listener.is_busy ? 'Busy' : 'Online'}
+                        {listener.is_busy ? 'ব্যস্ত' : 'ফ্রি'}
                       </p>
                     </div>
                   </div>
 
 
                 </div>
-              ))}
+                  ))}
+                </section>;
+              })}
             </div>
           )}
         </section>

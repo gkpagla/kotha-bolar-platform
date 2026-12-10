@@ -31,6 +31,7 @@ function ListenerDashboard() {
   const [isOnline, setIsOnline] = useState(false);
   const [presenceFresh, setPresenceFresh] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
+  const [modes, setModes] = useState({ audio: true, video: true });
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState('');
   const [changingTo, setChangingTo] = useState<boolean | null>(null);
@@ -67,7 +68,7 @@ function ListenerDashboard() {
 
     const { data, error } = await supabase
       .from('presence')
-      .select('is_online, is_busy')
+      .select('is_online, is_busy, accepts_audio, accepts_video')
       .eq('user_id', profile.id)
       .maybeSingle();
 
@@ -76,6 +77,7 @@ function ListenerDashboard() {
     } else if (data) {
       setIsOnline(data.is_online);
       setIsBusy(data.is_busy);
+      setModes({ audio: data.accepts_audio, video: data.accepts_video });
     } else {
       setStatusError('Presence তথ্য পাওয়া যায়নি।');
     }
@@ -146,32 +148,50 @@ function ListenerDashboard() {
     }, ({ new: row }) => {
       if (typeof row.is_busy === 'boolean') setIsBusy(row.is_busy);
       if (typeof row.is_online === 'boolean') setIsOnline(row.is_online);
+      if (typeof row.accepts_audio === 'boolean' && typeof row.accepts_video === 'boolean') {
+        setModes({ audio: row.accepts_audio, video: row.accepts_video });
+      }
     }).subscribe();
     return () => { void supabase.removeChannel(channel); };
   }, [profile?.id]);
 
-  const toggleOnline = async () => {
+  const toggleOnline = async (media: 'audio' | 'video') => {
     if (!profile?.id || statusLoading || isBusy) return;
 
     setStatusLoading(true);
     setStatusError('');
 
-    const nextStatus = !isOnline;
+    const next = isOnline ? { ...modes, [media]: !modes[media] } : { audio: media === 'audio', video: media === 'video' };
+    const nextStatus = next.audio || next.video;
     setChangingTo(nextStatus);
     if (nextStatus) unlockRingtone();
+    if (media === 'video' && next.video) {
+      try {
+        const camera = await navigator.mediaDevices.getUserMedia({ video: true });
+        camera.getTracks().forEach((track) => track.stop());
+      } catch {
+        setStatusError('ভিডিওর জন্য ক্যামেরার অনুমতি দিন।');
+        setChangingTo(null);
+        setStatusLoading(false);
+        return;
+      }
+    }
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('presence')
       .update({
         is_online: nextStatus,
+        accepts_audio: next.audio,
+        accepts_video: next.video,
         last_seen: new Date().toISOString(),
       })
-      .eq('user_id', profile.id);
+      .eq('user_id', profile.id).eq('is_busy', false).select('user_id').maybeSingle();
 
-    if (error) {
+    if (error || !data) {
       setStatusError('স্ট্যাটাস পরিবর্তন করা যায়নি।');
     } else {
       setIsOnline(nextStatus);
+      setModes(next);
     }
 
     setChangingTo(null);
@@ -252,11 +272,16 @@ function ListenerDashboard() {
                 isOnline ? (presenceFresh ? 'অনলাইন — কলের অপেক্ষায়' : 'সংযোগ যাচাই হচ্ছে। কল পেতে পেজটি খোলা রাখুন।') :
                 'অফলাইন — এখন কল আসবে না'}
             </p>
-            <button onClick={toggleOnline} disabled={statusLoading || isBusy}
-              className={`col-start-2 row-span-2 row-start-1 flex min-h-11 items-center justify-center gap-1 rounded-xl px-2 py-2 text-xs font-bold text-white disabled:opacity-50 ${isOnline ? 'bg-teal-800' : 'bg-green-600'}`}>
-              <Power size={15} />
-              {statusLoading ? 'অপেক্ষা করুন...' : isOnline ? 'অফলাইন হোন' : 'অনলাইন হোন'}
-            </button>
+            <div className="col-span-2 mt-3 grid grid-cols-2 gap-2">
+              {(['audio', 'video'] as const).map((media) => {
+                const enabled = isOnline && modes[media];
+                return <button key={media} onClick={() => void toggleOnline(media)} disabled={statusLoading || isBusy}
+                  aria-pressed={enabled} className={`flex min-h-11 items-center justify-center gap-1 rounded-xl px-2 py-2 text-xs font-bold disabled:opacity-50 ${enabled ? 'bg-emerald-300 text-teal-950' : 'bg-white/10 text-white'}`}>
+                  <Power size={15} aria-hidden="true" />
+                  {media === 'audio' ? 'অডিও' : 'ভিডিও'} · {enabled ? 'অনলাইন' : 'অফলাইন'}
+                </button>;
+              })}
+            </div>
             {statusError && <p className="mt-2 text-[10px] text-red-500">{statusError}</p>}
           </section>
         </section>
