@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { BadgeCheck, ChevronLeft, ChevronRight, Search, UserRound, X } from 'lucide-react';
+import Link from 'next/link';
+import { BadgeCheck, ChevronLeft, ChevronRight, Search, UserRound } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { parseTaka, taka } from '@/lib/money';
 
@@ -21,8 +22,20 @@ type Activity = {
   transactions: { id: string; type: string; amount: number; created_at: string }[];
 };
 
+type UserProfile = UserRow & {
+  avatar_url: string | null;
+  phone: string | null;
+  email: string | null;
+  language: string | null;
+  registered_at: string;
+  status: 'active' | 'closed' | 'suspended' | 'restricted';
+  suspension: { suspended: boolean; at: string; actor_id: string; reason: string | null } | null;
+};
+
 const number = new Intl.NumberFormat('bn-BD');
 const date = new Intl.DateTimeFormat('bn-BD', { dateStyle: 'short', timeZone: 'Asia/Dhaka' });
+const dateTime = new Intl.DateTimeFormat('bn-BD', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Dhaka' });
+const accountStatus = { active: 'সক্রিয়', closed: 'বন্ধ', suspended: 'সাময়িক বন্ধ', restricted: 'সীমাবদ্ধ' };
 const groups = { a: 'গ্রাহক', b: 'শ্রোতা', admin: 'অ্যাডমিন' };
 const pageSize = 25;
 
@@ -84,13 +97,14 @@ function ManualCredit({ user, onCredit }: { user: UserRow; onCredit: () => void 
   );
 }
 
-export default function AdminUserDirectory({ refresh, onChat, fixedGroup }: { refresh: number; fixedGroup?: 'a' | 'b'; onChat: (userId: string, nickname: string) => void }) {
+export default function AdminUserDirectory({ refresh, onChat, fixedGroup, profileId }: { refresh: number; fixedGroup?: 'a' | 'b'; profileId?: string; onChat: (userId: string, nickname: string) => void }) {
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState('');
   const [group, setGroup] = useState('');
   const [offset, setOffset] = useState(0);
   const [users, setUsers] = useState<UserRow[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedId = profileId;
+  const [details, setDetails] = useState<UserProfile | null>(null);
   const [activity, setActivity] = useState<Activity | null>(null);
   const [activityRevision, setActivityRevision] = useState(0);
   const [activityError, setActivityError] = useState(false);
@@ -98,10 +112,11 @@ export default function AdminUserDirectory({ refresh, onChat, fixedGroup }: { re
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [actionError, setActionError] = useState(false);
-  const selected = users.find((user) => user.id === selectedId);
+  const selected = details;
   const total = users[0]?.matching_count ?? 0;
 
   useEffect(() => {
+    if (profileId) return;
     let active = true;
     setLoading(true);
     setLoadError(false);
@@ -113,7 +128,21 @@ export default function AdminUserDirectory({ refresh, onChat, fixedGroup }: { re
         setLoading(false);
       });
     return () => { active = false; };
-  }, [search, group, fixedGroup, offset, refresh, activityRevision]);
+  }, [search, group, fixedGroup, offset, refresh, activityRevision, profileId]);
+
+  useEffect(() => {
+    if (!profileId) return;
+    let active = true;
+    setLoading(true);
+    setLoadError(false);
+    void supabase.rpc('admin_user_profile', { p_user: profileId }).then(({ data, error }) => {
+      if (!active) return;
+      setDetails(error ? null : data as UserProfile | null);
+      setLoadError(Boolean(error));
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [profileId, refresh, activityRevision]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -138,7 +167,6 @@ export default function AdminUserDirectory({ refresh, onChat, fixedGroup }: { re
   function filter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setOffset(0);
-    setSelectedId(null);
     setSearch(draft.trim());
   }
 
@@ -149,12 +177,12 @@ export default function AdminUserDirectory({ refresh, onChat, fixedGroup }: { re
     const { error } = await supabase.rpc('admin_set_user_verified', { p_user_id: user.id, p_verified: verified });
     setSaving(false);
     if (error) setActionError(true);
-    else setUsers((current) => current.map((item) => item.id === user.id ? { ...item, is_verified: verified } : item));
+    else setDetails((current) => current?.id === user.id ? { ...current, is_verified: verified } : current);
   }
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <section className={`min-w-0 rounded-2xl border border-slate-200 bg-white ${selected ? 'hidden lg:block' : ''}`}>
+    <div className={profileId ? 'max-w-3xl' : 'grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'}>
+      {!profileId && <section className="min-w-0 rounded-2xl border border-slate-200 bg-white">
         <div className="border-b border-slate-100 p-4 sm:p-5">
           <h2 className="text-lg font-bold text-slate-900">{fixedGroup ? 'ইউজার তালিকা' : 'সব ইউজার'}</h2>
           <form onSubmit={filter} className="mt-3 flex gap-2">
@@ -164,7 +192,7 @@ export default function AdminUserDirectory({ refresh, onChat, fixedGroup }: { re
           </form>
           {!fixedGroup && <label className="mt-3 flex items-center gap-2 text-sm text-slate-600">
             গ্রুপ
-            <select value={group} onChange={(event) => { setGroup(event.target.value); setOffset(0); setSelectedId(null); }}
+            <select value={group} onChange={(event) => { setGroup(event.target.value); setOffset(0); }}
               className="rounded-lg border border-slate-200 bg-white px-2 py-1.5">
               <option value="">সব গ্রুপ</option><option value="a">গ্রাহক</option><option value="b">শ্রোতা</option><option value="admin">অ্যাডমিন</option>
             </select>
@@ -176,8 +204,8 @@ export default function AdminUserDirectory({ refresh, onChat, fixedGroup }: { re
           : <ul className="divide-y divide-slate-100">
             {users.map((user) => (
               <li key={user.id}>
-                <button type="button" aria-expanded={user.id === selectedId} onClick={() => setSelectedId(user.id === selectedId ? null : user.id)}
-                  className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 ${user.id === selectedId ? 'bg-indigo-50' : ''}`}>
+                <Link href={`/admin/users/${user.id}${fixedGroup ? `?from=${fixedGroup}` : ''}`}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50">
                   <span className="rounded-xl bg-slate-100 p-2 text-slate-600"><UserRound size={16} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-bold">{user.nickname}</span>
@@ -185,24 +213,43 @@ export default function AdminUserDirectory({ refresh, onChat, fixedGroup }: { re
                   </span>
                   {user.is_verified && <BadgeCheck size={18} className="text-teal-700" aria-label="যাচাইকৃত" />}
                   <span className="text-xs font-bold tabular-nums">{user.balance === null ? '—' : taka(user.balance)}</span>
-                </button>
+                </Link>
               </li>
             ))}
           </ul>}
         {(offset > 0 || total > pageSize) && (
           <div className="flex items-center justify-between border-t border-slate-100 p-3 text-sm">
-            <button aria-label="আগের পৃষ্ঠা" disabled={offset === 0 || loading} className="rounded-lg border p-2 disabled:opacity-30" onClick={() => { setOffset(offset - pageSize); setSelectedId(null); }}><ChevronLeft size={17} /></button>
+            <button aria-label="আগের পৃষ্ঠা" disabled={offset === 0 || loading} className="rounded-lg border p-2 disabled:opacity-30" onClick={() => setOffset(offset - pageSize)}><ChevronLeft size={17} /></button>
             <span>পৃষ্ঠা {number.format(offset / pageSize + 1)}</span>
-            <button aria-label="পরের পৃষ্ঠা" disabled={offset + pageSize >= total || loading} className="rounded-lg border p-2 disabled:opacity-30" onClick={() => { setOffset(offset + pageSize); setSelectedId(null); }}><ChevronRight size={17} /></button>
+            <button aria-label="পরের পৃষ্ঠা" disabled={offset + pageSize >= total || loading} className="rounded-lg border p-2 disabled:opacity-30" onClick={() => setOffset(offset + pageSize)}><ChevronRight size={17} /></button>
           </div>
         )}
-      </section>
+      </section>}
+      {profileId && <Link className="mb-4 inline-flex items-center text-sm font-bold text-indigo-800"
+        href={fixedGroup ? `/admin/groups/${fixedGroup}/users` : '/admin?view=users'}><ChevronLeft size={16} /> ইউজার তালিকায় ফিরুন</Link>}
+      {profileId && loading && !selected && <p role="status">প্রোফাইল লোড হচ্ছে…</p>}
+      {profileId && loadError && <p role="alert">প্রোফাইল লোড করা যায়নি। <button className="underline" onClick={() => setActivityRevision((value) => value + 1)}>আবার চেষ্টা করুন</button></p>}
+      {profileId && !loading && !loadError && !selected && <p>ইউজার পাওয়া যায়নি।</p>}
       {selected && (
         <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0"><h2 className="break-words text-lg font-bold">{selected.nickname}</h2><p className="break-all text-xs text-slate-600">{selected.id}</p></div>
-            <button onClick={() => setSelectedId(null)} aria-label="বিবরণ বন্ধ করুন" className="rounded-lg border p-2"><X size={18} /></button>
+            <div className="flex min-w-0 items-center gap-3">
+              {selected.avatar_url && /^https:\/\//i.test(selected.avatar_url) && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={selected.avatar_url} alt="" referrerPolicy="no-referrer" className="size-12 shrink-0 rounded-xl object-cover" />
+              )}
+              <div className="min-w-0"><h2 className="break-words text-lg font-bold">{selected.nickname}</h2><p className="break-all text-xs text-slate-600">{selected.id}</p></div>
+            </div>
+            <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold">{accountStatus[selected.status]}</span>
           </div>
+          <h3 className="mt-5 text-sm font-bold">অ্যাকাউন্ট ও রেজিস্ট্রেশন</h3>
+          <dl className="mt-2 grid gap-3 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-2">
+            {[
+              ['গ্রুপ', groups[selected.role]], ['যাচাই', selected.is_verified ? 'যাচাইকৃত' : 'যাচাই হয়নি'],
+              ['রেজিস্ট্রেশনের তারিখ ও সময় (ঢাকা)', dateTime.format(new Date(selected.registered_at))],
+              ['ফোন নম্বর', selected.phone], ['ইমেইল', selected.email], ['ভাষা', selected.language === 'bn' ? 'বাংলা' : selected.language],
+            ].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-600">{label}</dt><dd className="break-words font-semibold">{value || 'দেওয়া হয়নি'}</dd></div>)}
+          </dl>
           <dl className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
             {[[ 'ব্যালেন্স', selected.balance ], [ 'আয়', selected.total_earned ], [ 'খরচ', selected.total_spent ]].map(([label, value]) => (
               <div key={label} className="rounded-xl bg-slate-100 p-2.5"><dt>{label}</dt><dd className="mt-1 text-base font-bold">{typeof value === 'number' ? taka(value) : '—'}</dd></div>
@@ -213,7 +260,7 @@ export default function AdminUserDirectory({ refresh, onChat, fixedGroup }: { re
               className="mr-2 mt-4 rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white">লাইভ চ্যাট খুলুন</button>
           )}
           {selected.role === 'b' && <ListenerLocation key={`location:${selected.id}`} userId={selected.id} />}
-          {selected.role !== 'admin' && <AccountClosure key={`closure:${selected.id}`} userId={selected.id} />}
+          {selected.role !== 'admin' && <AccountAccess key={`access:${selected.id}`} user={selected} onChange={() => setActivityRevision((value) => value + 1)} />}
           {selected.role === 'a' && <ManualCredit key={`credit:${selected.id}`} user={selected} onCredit={() => setActivityRevision((revision) => revision + 1)} />}
           {selected.role !== 'admin' && <button disabled={saving} onClick={() => void toggleVerification(selected)}
             className="mt-4 rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800 disabled:opacity-40">
@@ -261,7 +308,53 @@ function ListenerLocation({ userId }: { userId: string }) {
   </div>;
 }
 
-function AccountClosure({ userId }: { userId: string }) {
+function AccountAccess({ user, onChange }: { user: UserProfile; onChange: () => void }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [editing, setEditing] = useState(false);
+  const suspended = user.status === 'suspended';
+  async function change() {
+    if (busy || (!suspended && !reason.trim())) return;
+    if (!window.confirm(suspended ? 'অ্যাকাউন্ট আবার চালু করবেন?' : 'অ্যাকাউন্ট সাময়িকভাবে বন্ধ করবেন?')) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await supabase.rpc('admin_set_account_suspended', {
+        p_user: user.id, p_suspended: !suspended, p_reason: suspended ? null : reason.trim(),
+      });
+      if (result.error) throw result.error;
+      setReason('');
+      setEditing(false);
+      onChange();
+    } catch {
+      setError('অ্যাকাউন্টের অবস্থা বদলানো যায়নি।');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section className="mt-4 space-y-2">
+    {user.suspension && <div className="break-words rounded-lg bg-slate-50 p-3 text-xs">
+      <p className="font-bold">{user.suspension.suspended ? 'সর্বশেষ সাময়িক বন্ধ' : 'সর্বশেষ আবার চালু'}</p>
+      <p>{dateTime.format(new Date(user.suspension.at))}</p>
+      <p className="break-all">অ্যাডমিন আইডি · {user.suspension.actor_id}</p>
+      {user.suspension.reason && <p className="whitespace-pre-wrap">কারণ · {user.suspension.reason}</p>}
+    </div>}
+    {suspended && <button type="button" disabled={busy} className="rounded-lg border border-teal-700 px-3 py-2 text-sm font-bold" onClick={() => void change()}>আবার চালু করুন</button>}
+    {user.status === 'active' && !editing && <button type="button" disabled={busy} className="rounded-lg border border-amber-700 px-3 py-2 text-sm font-bold" onClick={() => setEditing(true)}>সাময়িকভাবে বন্ধ করুন</button>}
+    {user.status === 'active' && editing && <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void change(); }}>
+      <label className="grid gap-1 text-sm font-semibold">সাময়িকভাবে বন্ধ করার কারণ
+        <textarea required maxLength={500} value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} className="rounded-lg border p-2" />
+      </label>
+      <button disabled={busy || !reason.trim()} className="rounded-lg bg-amber-800 px-3 py-2 text-sm text-white disabled:opacity-40">নিশ্চিত করুন</button>
+      <button type="button" disabled={busy} onClick={() => setEditing(false)} className="ml-2 px-3 py-2 text-sm">বাতিল</button>
+    </form>}
+    {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
+    {!suspended && !editing && <AccountClosure key={user.status} userId={user.id} onChange={onChange} />}
+  </section>;
+}
+
+function AccountClosure({ userId, onChange }: { userId: string; onChange: () => void }) {
   const [closed, setClosed] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -282,7 +375,7 @@ function AccountClosure({ userId }: { userId: string }) {
     const { error } = await supabase.rpc('admin_set_account_closed', { p_user: userId, p_closed: !closed });
     setBusy(false);
     if (error) setError('অ্যাকাউন্টের অবস্থা বদলানো যায়নি।');
-    else setClosed(!closed);
+    else { setClosed(!closed); onChange(); }
   }
   return <div className="mt-4">
     {closed !== null && <button type="button" disabled={busy} onClick={() => void changeStatus()}

@@ -517,8 +517,9 @@ function AdminContent() {
   const groupMatch = pathname.match(/^\/admin\/groups\/(a|b)(?:\/(users|ledger))?$/);
   const group = groupMatch?.[1] === 'a' ? 'a' : groupMatch?.[1] === 'b' ? 'b' : undefined;
   const groupSection = groupMatch?.[2];
+  const userProfile = pathname.match(/^\/admin\/users\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i)?.[1];
   const search = useSearchParams();
-  const view = announcements ? 'announcements' : payments ? 'payouts' : group ? 'users' : views.find(({ id }) => id !== 'payouts' && id !== 'announcements' && id === search.get('view'))?.id ?? 'dashboard';
+  const view = announcements ? 'announcements' : payments ? 'payouts' : group || userProfile ? 'users' : views.find(({ id }) => id !== 'payouts' && id !== 'announcements' && id === search.get('view'))?.id ?? 'dashboard';
   const cashKind = search.get('kind') === 'withdrawal' ? 'withdrawal' : 'deposit';
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(() => {
     const user = search.get('user');
@@ -607,8 +608,9 @@ function AdminContent() {
               {!groupSection && <Link href={`/admin/payments?kind=${group === 'a' ? 'deposit' : 'withdrawal'}`} className="rounded-xl border bg-white p-4 text-sm font-bold">{group === 'a' ? 'জমা রিকোয়েস্ট' : 'উত্তোলন রিকোয়েস্ট'}</Link>}
             </nav>}
             {group && groupSection === 'ledger' && <AdminGroupLedger key={group} group={group} refresh={refresh} />}
-            {(!group || groupSection === 'users') && <AdminUserDirectory key={group ?? 'all'} fixedGroup={group} refresh={refresh} onChat={(id, name) => {
-              if (group) router.push(`/admin?view=inbox&user=${encodeURIComponent(id)}`);
+            {(!group || groupSection === 'users') && <AdminUserDirectory key={userProfile ?? group ?? 'all'} profileId={userProfile}
+              fixedGroup={group ?? (userProfile && search.get('from') === 'a' ? 'a' : userProfile && search.get('from') === 'b' ? 'b' : undefined)} refresh={refresh} onChat={(id, name) => {
+              if (group || userProfile) router.push(`/admin?view=inbox&user=${encodeURIComponent(id)}`);
               else { setSelected({ id, name }); openView('inbox'); }
             }} />}
           </>}
