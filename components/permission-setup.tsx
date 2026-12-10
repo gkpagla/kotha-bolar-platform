@@ -116,9 +116,7 @@ export default function PermissionSetup() {
     {showPush && <div className="fixed inset-0 z-[85] grid place-items-center bg-black/60 p-4">
       <section role="dialog" aria-modal="true" aria-labelledby="push-reminder-title" className="w-full max-w-sm rounded-[26px] border border-teal-100 bg-white/95 p-5 text-slate-900 shadow-[0_18px_48px_rgba(6,44,48,0.18)] backdrop-blur-xl">
         <h2 id="push-reminder-title" className="text-lg font-bold">নোটিফিকেশন চালু করুন</h2>
-        <p className="mt-2 text-sm">{role === 'b'
-          ? 'পেজ বন্ধ থাকলেও কলের খবর পান, দ্রুত কল ধরুন এবং আয়ের সুযোগ বাড়ান।'
-          : 'নতুন কল ও লাইভ চ্যাটের খবর দ্রুত পেতে নোটিফিকেশন চালু করুন।'}</p>
+        <p className="mt-2 text-sm">নতুন কল ও লাইভ চ্যাটের খবর দ্রুত পেতে নোটিফিকেশন চালু করুন।</p>
         <p className="mt-2 text-sm text-slate-600">নোটিফিকেশন শুধু কল ও লাইভ চ্যাটের খবর পাঠাতে ব্যবহার হবে। আপনার ফোন নম্বর বা লোকেশন অন্য ব্যবহারকারীর সঙ্গে শেয়ার হবে না। অনুমতি দেওয়া ঐচ্ছিক।</p>
         {permission === 'denied' && <p className="mt-3 rounded-lg bg-slate-100 p-3 text-sm">
           ঠিকানার পাশে সাইট সেটিংস আইকনে চাপুন। তারপর <strong>Permissions → Notifications → Allow</strong> বেছে নিয়ে এখানে ফিরে আসুন।
