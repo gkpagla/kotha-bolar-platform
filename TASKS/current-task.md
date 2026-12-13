@@ -1,5 +1,9 @@
 # Current Task — Booking Slots v1
 
+## New session: read first
+1. TASKS/current-task.md  2. TASKS/booking-slots-v1-decisions.md  3. AI-Handoff-Checkpoint.md  4. `git log -1`
+Continue from the last recorded status. Never redo completed batches. Never guess owner decisions.
+
 - Repo: gkpagla/kotha-bolar-platform (only). Do NOT use opurnota-native-ecosystem.
 - Branch: `feature/booking-slots-v1` (base: main @ fb50c50). Never merge to main, never deploy.
 - Spec: `docs/BOOKING-SLOTS-V1.md`
@@ -8,7 +12,8 @@
 Batch 1 (UI + rules + migrations + tests): DONE — commit 6df5563.
 Batch 2 (task system): DONE — see latest commit.
 Batch 3 (live-data mappers + loader, flag default = mock): DONE — see latest commit.
-Batch 4 (wire pages/actions to live source): BLOCKED on B2 (cannot verify without a staging DB with the migrations).
+Batch 5 (owner decision system): DONE — see latest commit.
+Batch 4 (wire pages/actions to live source): BLOCKED on BOOKING-DECISION-004 (cannot verify without a staging DB with the migrations).
 
 ## Completed
 - Guest `/home/a/booking`, Listener `/home/b/booking-slots`, Admin `/admin/bookings` (mock store, Bangla, mobile-first).
@@ -23,12 +28,12 @@ Batch 4 (wire pages/actions to live source): BLOCKED on B2 (cannot verify withou
 2. Apply migrations to STAGING Supabase — BLOCKED (owner approval + staging project access).
 3. Schedule `process_due_bookings()` (pg_cron) — BLOCKED on 2.
 4. Booking-specific WebRTC path (call panel) — needs owner decision on reuse of call_signals.
-5. Policy decisions — BLOCKED (owner): confirmed-booking cancel by Guest; due recovery from instant-call earnings; guest no-show refund.
+5. Policy decisions — see TASKS/booking-slots-v1-decisions.md (WAITING_FOR_OWNER).
 
 ## Blockers
 - B1 GitHub push: RESOLVED — branch pushed to origin after the Claude GitHub App was installed.
-- B2 Staging Supabase project ref + approval to apply migrations there (never production).
-- B3 Owner decisions listed in Remaining #5.
+- B2 Staging Supabase access → BOOKING-DECISION-004.
+- B3 Owner decisions → BOOKING-DECISION-001, 002, 003, 005, 006, 007, 008 (all WAITING_FOR_OWNER).
 
 ## Changed files (branch vs main)
 See `git diff --name-only main...HEAD`.

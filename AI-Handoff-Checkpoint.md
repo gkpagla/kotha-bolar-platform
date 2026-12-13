@@ -1,6 +1,7 @@
 # AI Handoff Checkpoint
 
-Resume from: `TASKS/current-task.md`, `TASKS/next-task.md`, latest commit on `feature/booking-slots-v1`.
+Resume from (in order): `TASKS/current-task.md`, `TASKS/booking-slots-v1-decisions.md`, this file, latest commit on `feature/booking-slots-v1`. Then `TASKS/next-task.md`.
+Decisions: never implement a WAITING_FOR_OWNER item; record the owner's exact answer + commit it before implementing.
 
 Rules: web repo only; separate branch; no secrets/.env; no production DB changes; no merge to main; no deploy without approval. Read only targeted files, never lockfiles.
 
