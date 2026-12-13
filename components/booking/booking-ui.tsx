@@ -85,6 +85,7 @@ export function PageHeader({
 }
 
 export function MockBanner() {
+  if (process.env.NEXT_PUBLIC_BOOKING_DATA_SOURCE === 'supabase') return null;
   return (
     <div className="flex items-start gap-2 rounded-2xl border border-dashed border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-800" role="note">
       <Info size={16} className="mt-0.5 shrink-0" aria-hidden />

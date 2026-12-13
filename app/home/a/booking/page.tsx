@@ -19,7 +19,7 @@ import {
   SESSION_MODE_LABEL, toBnDigits,
 } from '@/lib/booking/format';
 import { MOCK_GUEST_ID } from '@/lib/booking/mock-data';
-import { bookingActions, useBookingStore } from '@/lib/booking/mock-store';
+import { bookingActions, useBookingStore } from '@/lib/booking/store';
 import { resolveDataSource } from '@/lib/booking/live-source';
 import {
   canGuestCancelBooking, deriveLiveStatus, durationOptions, EXTENSION_MINUTES, feePreview,
@@ -308,7 +308,7 @@ function BookingForm({
     setSubmitting(true);
     setError('');
     await new Promise((r) => window.setTimeout(r, 600));
-    const result = bookingActions.createBooking({
+    const result = await bookingActions.createBooking({
       guestId, slotId: slot.id, startMinute: chosenStart, durationMinutes: duration, mode,
     });
     setSubmitting(false);
@@ -514,8 +514,8 @@ function UpcomingCard({
           {ext.visible && ext.allowed && (
             <button
               type="button"
-              onClick={() => {
-                const res = bookingActions.extendBooking(booking.id);
+              onClick={async () => {
+                const res = await bookingActions.extendBooking(booking.id);
                 setMsg(res.ok ? `${toBnDigits(EXTENSION_MINUTES)} মিনিট বাড়ানো হয়েছে।` : res.message);
               }}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 py-2.5 text-sm font-bold text-white"

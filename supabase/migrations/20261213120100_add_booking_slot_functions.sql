@@ -105,7 +105,9 @@ AS $$
 DECLARE
   v_balance integer;
 BEGIN
-  SELECT balance INTO v_balance FROM wallets WHERE user_id = p_user FOR UPDATE;
+  INSERT INTO cash_wallets(user_id) VALUES (p_user) ON CONFLICT DO NOTHING;
+  SELECT LEAST(balance_paisa, 2147483647)::integer INTO v_balance
+    FROM cash_wallets WHERE user_id = p_user FOR UPDATE;
   RETURN GREATEST(COALESCE(v_balance, 0), 0);
 END;
 $$;
@@ -123,15 +125,9 @@ DECLARE
   v_txn uuid;
 BEGIN
   IF p_paisa IS NULL OR p_paisa <= 0 THEN RETURN NULL; END IF;
-  UPDATE wallets
-    SET balance = balance - p_paisa,
-        total_spent = total_spent + CASE WHEN p_count_as_spend THEN p_paisa ELSE 0 END,
-        updated_at = now()
-    WHERE user_id = p_user AND balance >= p_paisa;
-  IF NOT FOUND THEN RAISE EXCEPTION 'INSUFFICIENT_BALANCE'; END IF;
-  INSERT INTO transactions (user_id, amount, type, description)
-    VALUES (p_user, -p_paisa, 'spend', p_description)
-    RETURNING id INTO v_txn;
+  IF _booking_wallet_lock(p_user) < p_paisa THEN RAISE EXCEPTION 'INSUFFICIENT_BALANCE'; END IF;
+  v_txn := gen_random_uuid();
+  PERFORM support_private.cash_post(p_user, 'charge', -p_paisa::bigint, v_txn, p_description);
   RETURN v_txn;
 END;
 $$;
@@ -150,16 +146,8 @@ DECLARE
 BEGIN
   IF p_paisa IS NULL OR p_paisa <= 0 THEN RETURN NULL; END IF;
   IF p_type NOT IN ('refund', 'earning') THEN RAISE EXCEPTION 'SETTLEMENT_INVARIANT'; END IF;
-  UPDATE wallets
-    SET balance = balance + p_paisa,
-        total_spent = CASE WHEN p_type = 'refund' THEN GREATEST(0, total_spent - p_paisa) ELSE total_spent END,
-        total_earned = CASE WHEN p_type = 'earning' THEN total_earned + p_paisa ELSE total_earned END,
-        updated_at = now()
-    WHERE user_id = p_user;
-  IF NOT FOUND THEN RAISE EXCEPTION 'SETTLEMENT_INVARIANT'; END IF;
-  INSERT INTO transactions (user_id, amount, type, description)
-    VALUES (p_user, p_paisa, p_type, p_description)
-    RETURNING id INTO v_txn;
+  v_txn := gen_random_uuid();
+  PERFORM support_private.cash_post(p_user, p_type, p_paisa::bigint, v_txn, p_description);
   RETURN v_txn;
 END;
 $$;
@@ -594,10 +582,10 @@ BEGIN
   IF p_mode = 'video' AND s.mode_offer <> 'audio_video' THEN RAISE EXCEPTION 'MODE_UNAVAILABLE'; END IF;
 
   -- Rules 16–17: regular rate, locked on the row.
-  v_guest_rate := CASE WHEN p_mode = 'video' THEN v_settings.video_rate_paisa ELSE v_settings.audio_rate_paisa END;
+  SELECT customer_paisa, listener_paisa INTO v_guest_rate, v_listener_rate
+    FROM public.cash_rates WHERE media = p_mode FOR SHARE;
   IF v_guest_rate IS NULL THEN RAISE EXCEPTION 'RATE_NOT_CONFIGURED'; END IF;
   -- Exact Listener minute rate in paisa (2 decimals); rounding happens once, at settlement.
-  v_listener_rate := (v_guest_rate * v_settings.listener_share_percent)::numeric / 100;
   v_fee := v_guest_rate * p_duration_minutes;
 
   BEGIN
@@ -882,12 +870,12 @@ DECLARE
 BEGIN
   IF NOT (_booking_is_system() OR is_admin()) THEN RAISE EXCEPTION 'ADMIN_ONLY'; END IF;
   FOR r IN
-    SELECT t.id, t.user_id, t.amount
-    FROM transactions t
+    SELECT t.source AS id, t.user_id, t.paisa AS amount
+    FROM cash_ledger t
     JOIN booking_dues d ON d.listener_id = t.user_id
-    WHERE t.type = 'earning' AND t.amount > 0
+    WHERE t.kind = 'earning' AND t.paisa > 0
       AND d.due_paisa > 0 AND d.due_since IS NOT NULL AND t.created_at >= d.due_since
-      AND NOT EXISTS (SELECT 1 FROM booking_due_recoveries x WHERE x.transaction_id = t.id)
+      AND NOT EXISTS (SELECT 1 FROM booking_due_recoveries x WHERE x.transaction_id = t.source)
     ORDER BY t.created_at, t.id
     LIMIT GREATEST(1, LEAST(COALESCE(p_limit, 500), 5000))
     FOR UPDATE OF t SKIP LOCKED

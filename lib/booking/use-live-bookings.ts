@@ -6,7 +6,7 @@ import { loadLiveBookingState } from './live-source';
 import type { BookingStoreState } from './types';
 
 /** Refresh after mutations and while a booking screen remains visible. */
-export function useLiveBookings() {
+export function useLiveBookings(enabled = true) {
   const [state, setState] = useState<BookingStoreState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -33,7 +33,10 @@ export function useLiveBookings() {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh();
+    const changed = () => void refresh();
+    window.addEventListener('booking:changed', changed);
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh();
     }, 15000);
@@ -47,9 +50,10 @@ export function useLiveBookings() {
     return () => {
       generation.current++;
       window.clearInterval(timer);
+      window.removeEventListener('booking:changed', changed);
       subscription.data.subscription.unsubscribe();
     };
-  }, [refresh]);
+  }, [refresh, enabled]);
 
   return { state, error, loading, refresh };
 }

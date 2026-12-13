@@ -394,13 +394,14 @@ export const bookingActions = {
 export type StoreStatus = 'loading' | 'ready' | 'error';
 
 /** React hook: subscribes to the mock store and ticks the clock every second. */
-export function useBookingStore(options: { simulateLatencyMs?: number } = {}) {
-  const { simulateLatencyMs = 450 } = options;
+export function useBookingStore(options: { simulateLatencyMs?: number; disabled?: boolean } = {}) {
+  const { simulateLatencyMs = 450, disabled = false } = options;
   const [, force] = useState(0);
   const [status, setStatus] = useState<StoreStatus>('loading');
   const [now, setNow] = useState<number>(0);
 
   useEffect(() => {
+    if (disabled) return;
     const listener = () => force((x) => x + 1);
     listeners.add(listener);
     const timer = window.setTimeout(() => {
@@ -417,10 +418,10 @@ export function useBookingStore(options: { simulateLatencyMs?: number } = {}) {
       listeners.delete(listener);
       window.clearTimeout(timer);
     };
-  }, [simulateLatencyMs]);
+  }, [simulateLatencyMs, disabled]);
 
   useEffect(() => {
-    if (status !== 'ready') return;
+    if (disabled || status !== 'ready') return;
     let lastMinute = toEpochMinute(Date.now());
     const interval = window.setInterval(() => {
       const t = Date.now();
@@ -432,7 +433,7 @@ export function useBookingStore(options: { simulateLatencyMs?: number } = {}) {
       }
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [status]);
+  }, [status, disabled]);
 
   const retry = useCallback(() => {
     bookingActions.reset();

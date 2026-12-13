@@ -225,7 +225,7 @@ CREATE INDEX IF NOT EXISTS booking_ledger_user_idx ON public.booking_ledger (use
 CREATE TABLE IF NOT EXISTS public.booking_due_recoveries (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   listener_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  transaction_id uuid NOT NULL UNIQUE REFERENCES public.transactions(id) ON DELETE CASCADE,
+  transaction_id uuid NOT NULL UNIQUE,
   source text NOT NULL CHECK (source IN ('booking', 'instant_call')),
   earning_paisa integer NOT NULL CHECK (earning_paisa >= 0),
   recovered_paisa integer NOT NULL CHECK (recovered_paisa >= 0 AND recovered_paisa <= earning_paisa),

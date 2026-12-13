@@ -21,7 +21,7 @@ import {
   SLOT_OFFER_LABEL, toBnDigits, toTimeInputValue,
 } from '@/lib/booking/format';
 import { MOCK_LISTENER_ID } from '@/lib/booking/mock-data';
-import { bookingActions, useBookingStore } from '@/lib/booking/mock-store';
+import { bookingActions, useBookingStore } from '@/lib/booking/store';
 import { resolveDataSource } from '@/lib/booking/live-source';
 import {
   deriveLiveStatus, feePreview, freeMinutesInSlot, isBlockingStatus, isTerminalStatus,
@@ -198,8 +198,8 @@ function WaitingScreen({
         <button
           type="button"
           disabled={!canCheckIn}
-          onClick={() => {
-            const res = bookingActions.listenerCheckIn(n.id);
+          onClick={async () => {
+            const res = await bookingActions.listenerCheckIn(n.id);
             setMsg(res.ok ? 'চেক-ইন সম্পন্ন।' : res.message);
           }}
           className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-white py-2.5 text-sm font-bold text-violet-700 disabled:opacity-60"
@@ -264,7 +264,7 @@ function SlotManager({
     setSaving(true);
     setError('');
     await new Promise((r) => window.setTimeout(r, 500));
-    const res = bookingActions.createSlots(listenerId, drafts);
+    const res = await bookingActions.createSlots(listenerId, drafts);
     setSaving(false);
     if (!res.ok) {
       setError(res.message);
@@ -426,8 +426,8 @@ function EditSlotDialog({ slot, onClose }: { slot: AvailabilitySlot; onClose: ()
   const [end, setEnd] = useState(toTimeInputValue(slot.endAt));
   const [modeOffer, setModeOffer] = useState<SlotModeOffer>(slot.modeOffer);
   const [error, setError] = useState('');
-  const save = () => {
-    const res = bookingActions.updateSlot(slot.id, {
+  const save = async () => {
+    const res = await bookingActions.updateSlot(slot.id, {
       startAt: dhakaToIso(dateKey, start), endAt: dhakaToIso(dateKey, end), modeOffer,
     });
     if (!res.ok) setError(res.message);

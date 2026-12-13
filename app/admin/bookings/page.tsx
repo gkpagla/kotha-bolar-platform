@@ -14,7 +14,7 @@ import {
   ALL_STATUSES, END_REASON_LABEL, formatDate, formatDurationSeconds, formatMinutes, formatTaka, formatTimeRange,
   STATUS_LABEL, toBnDigits,
 } from '@/lib/booking/format';
-import { bookingActions, useBookingStore } from '@/lib/booking/mock-store';
+import { bookingActions, useBookingStore } from '@/lib/booking/store';
 import { deriveLiveStatus, freeMinutesInSlot, isBlockingStatus, rangeLength, rangeOf } from '@/lib/booking/rules';
 import type { Booking, BookingStatus, BookingStoreState, SessionMode } from '@/lib/booking/types';
 import { supabase } from '@/lib/supabase';
@@ -135,8 +135,8 @@ function ControlPanel({ state }: { state: BookingStoreState }) {
         </div>
         <button
           type="button"
-          onClick={() => {
-            const res = bookingActions.setRateCard(Number(audio), Number(video));
+          onClick={async () => {
+            const res = await bookingActions.setRateCard(Number(audio), Number(video));
             setMsg(res.ok ? 'রেট আপডেট হয়েছে — নিশ্চিত বুকিংয়ের রেট লক থাকবে।' : res.message);
           }}
           className="mt-2 w-full rounded-lg bg-orange-500 py-2 text-xs font-bold text-white"
@@ -226,8 +226,8 @@ function AdminCancel({ bookingId, fee }: { bookingId: string; fee: number }) {
       {msg && <p role="alert" className="text-[11px] font-bold text-rose-600">{msg}</p>}
       <div className="flex gap-2">
         <button type="button"
-          onClick={() => {
-            const r = bookingActions.adminCancelBooking(bookingId, note);
+          onClick={async () => {
+            const r = await bookingActions.adminCancelBooking(bookingId, note);
             if (!r.ok) setMsg(r.message ?? '');
           }}
           className="rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white">
