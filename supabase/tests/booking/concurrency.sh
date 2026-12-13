@@ -128,4 +128,22 @@ check "no settlement errors" "$(cat "$TMP"/st_* | grep -c ERROR || true)" "0"
 # 7. Global money invariant: per booking, refund + earning + platform = reserved.
 check "money conserved on every settled booking" "$(q "SELECT count(*) FROM bookings WHERE settled_at IS NOT NULL AND status <> 'cancelled' AND status <> 'no_show' AND refund_coins + listener_earning_coins + platform_revenue_coins <> reserved_coins;")" "0"
 
+# 8. BOOKING-DECISION-002: parallel due recovery never recovers twice.
+R="cccccccc-0000-0000-0000-000000000777"
+q "SELECT t.make_user('$R', 'b', 0);
+   INSERT INTO booking_dues (listener_id, due_coins, total_penalty_coins, due_since)
+     VALUES ('$R', 15, 15, now() - interval '1 minute');
+   UPDATE wallets SET balance = 40 WHERE user_id = '$R';
+   INSERT INTO transactions (user_id, amount, type, description)
+     SELECT '$R', 10, 'earning', 'instant call ' || g FROM generate_series(1, 4) g;" >/dev/null
+barrier_hold 2
+for i in $(seq 1 8); do
+  worker "$ADMIN" "SELECT recover_booking_dues(100);" "$TMP/rec_$i" &
+done
+wait
+check "parallel recovery → due cleared exactly" "$(q "SELECT due_coins || '/' || total_recovered_coins FROM booking_dues WHERE listener_id = '$R';")" "0/15"
+check "parallel recovery → wallet debited once" "$(q "SELECT balance FROM wallets WHERE user_id = '$R';")" "25"
+check "parallel recovery → each earning processed once" "$(q "SELECT count(*) || '/' || sum(recovered_coins) FROM booking_due_recoveries WHERE listener_id = '$R';")" "4/15"
+check "no recovery errors" "$(cat "$TMP"/rec_* | grep -c ERROR || true)" "0"
+
 echo "concurrency tests: $pass passed, 0 failed"

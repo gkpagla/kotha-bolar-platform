@@ -15,6 +15,15 @@ export function formatTaka(amount: number): string {
   return `৳${toBnDigits(text)}`;
 }
 
+/** Seconds → "৪ মিনিট ১২ সেকেন্ড" (seconds part omitted when zero). */
+export function formatDurationSeconds(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  if (m === 0) return `${toBnDigits(r)} সেকেন্ড`;
+  return r === 0 ? `${toBnDigits(m)} মিনিট` : `${toBnDigits(m)} মিনিট ${toBnDigits(r)} সেকেন্ড`;
+}
+
 export function formatMinutes(minutes: number): string {
   return `${toBnDigits(minutes)} মিনিট`;
 }

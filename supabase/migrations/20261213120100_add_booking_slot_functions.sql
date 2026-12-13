@@ -114,6 +114,7 @@ DECLARE
   v_existing_due integer := 0;
   v_recovered integer := 0;
   v_credit integer := 0;
+  v_txn uuid;
   v_platform integer := 0;
   v_status text;
   v_party text := NULL;
@@ -166,7 +167,14 @@ BEGIN
       ON CONFLICT (listener_id) DO UPDATE
         SET due_coins = booking_dues.due_coins + EXCLUDED.due_coins,
             total_penalty_coins = booking_dues.total_penalty_coins + EXCLUDED.total_penalty_coins,
+            due_since = CASE
+              WHEN booking_dues.due_coins > 0 THEN booking_dues.due_since
+              WHEN EXCLUDED.due_coins > 0 THEN v_now
+              ELSE NULL END,
             updated_at = v_now;
+    -- Fresh row: start recovering from earnings credited after now.
+    UPDATE booking_dues SET due_since = v_now
+      WHERE listener_id = b.listener_id AND due_coins > 0 AND due_since IS NULL;
     IF v_due > 0 THEN
       INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
         VALUES (b.id, b.listener_id, 'penalty_due', v_due);
@@ -220,6 +228,9 @@ BEGIN
   END IF;
 
   v_refund_min := v_delay;                                  -- Rules 8–9: Guest exit adds nothing
+  IF v_party = 'guest' THEN
+    v_refund_min := 0;                                      -- BOOKING-DECISION-003: no refund
+  END IF;
   IF v_reason IN ('technical_failure_verified', 'listener_left_early') THEN
     v_refund_min := b.duration_minutes - v_paid;            -- Rule 15
   END IF;
@@ -248,6 +259,7 @@ BEGIN
     IF v_recovered > 0 THEN
       UPDATE booking_dues SET due_coins = due_coins - v_recovered,
                               total_recovered_coins = total_recovered_coins + v_recovered,
+                              due_since = CASE WHEN due_coins - v_recovered > 0 THEN due_since END,
                               updated_at = v_now
         WHERE listener_id = b.listener_id;
       INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
@@ -261,7 +273,11 @@ BEGIN
                          updated_at = v_now
         WHERE user_id = b.listener_id;
       INSERT INTO transactions (user_id, amount, type, description)
-        VALUES (b.listener_id, v_credit, 'earning', 'আগাম বুকিং আয়: ' || v_paid || ' মিনিট');
+        VALUES (b.listener_id, v_credit, 'earning', 'আগাম বুকিং আয়: ' || v_paid || ' মিনিট')
+        RETURNING id INTO v_txn;
+      -- Already net of inline recovery: never scan this earning again.
+      INSERT INTO booking_due_recoveries (listener_id, transaction_id, source, earning_coins, recovered_coins)
+        VALUES (b.listener_id, v_txn, 'booking', v_credit, 0);
     END IF;
   END IF;
 
@@ -772,6 +788,62 @@ BEGIN
 END;
 $$;
 
+/**
+ * BOOKING-DECISION-002: recover outstanding no-show dues from ANY Listener
+ * earning credited after the due arose (regular instant calls included),
+ * without changing finish_call. Each earning transaction is processed once;
+ * recovery never exceeds the earning, the due or the current balance.
+ */
+CREATE OR REPLACE FUNCTION public.recover_booking_dues(p_limit integer DEFAULT 500)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  r record;
+  v_due integer;
+  v_balance integer;
+  v_take integer;
+  v_total integer := 0;
+  v_now timestamptz := now();
+BEGIN
+  IF NOT (_booking_is_system() OR is_admin()) THEN RAISE EXCEPTION 'ADMIN_ONLY'; END IF;
+  FOR r IN
+    SELECT t.id, t.user_id, t.amount
+    FROM transactions t
+    JOIN booking_dues d ON d.listener_id = t.user_id
+    WHERE t.type = 'earning' AND t.amount > 0
+      AND d.due_coins > 0 AND d.due_since IS NOT NULL AND t.created_at >= d.due_since
+      AND NOT EXISTS (SELECT 1 FROM booking_due_recoveries x WHERE x.transaction_id = t.id)
+    ORDER BY t.created_at, t.id
+    LIMIT GREATEST(1, LEAST(COALESCE(p_limit, 500), 5000))
+    FOR UPDATE OF t SKIP LOCKED
+  LOOP
+    SELECT due_coins INTO v_due FROM booking_dues WHERE listener_id = r.user_id FOR UPDATE;
+    SELECT balance INTO v_balance FROM wallets WHERE user_id = r.user_id FOR UPDATE;
+    v_take := GREATEST(0, LEAST(COALESCE(v_due, 0), r.amount, COALESCE(v_balance, 0)));
+    INSERT INTO booking_due_recoveries (listener_id, transaction_id, source, earning_coins, recovered_coins)
+      VALUES (r.user_id, r.id, 'instant_call', r.amount, v_take)
+      ON CONFLICT (transaction_id) DO NOTHING;
+    IF NOT FOUND OR v_take = 0 THEN CONTINUE; END IF;
+    UPDATE wallets SET balance = balance - v_take, updated_at = v_now WHERE user_id = r.user_id;
+    INSERT INTO transactions (user_id, amount, type, description)
+      VALUES (r.user_id, -v_take, 'spend', 'আগাম বুকিং বকেয়া জরিমানা আদায়');
+    UPDATE booking_dues SET due_coins = due_coins - v_take,
+                            total_recovered_coins = total_recovered_coins + v_take,
+                            due_since = CASE WHEN due_coins - v_take > 0 THEN due_since END,
+                            updated_at = v_now
+      WHERE listener_id = r.user_id;
+    PERFORM _booking_audit(NULL, NULL, NULL, 'system', 'due_recovered',
+      jsonb_build_object('listener_id', r.user_id, 'transaction_id', r.id,
+                         'earning', r.amount, 'recovered', v_take));
+    v_total := v_total + v_take;
+  END LOOP;
+  RETURN v_total;
+END;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- Admin
 -- ---------------------------------------------------------------------------
@@ -808,7 +880,11 @@ BEGIN
 END;
 $$;
 
-/** Admin cancellation before the session starts: full refund, no penalty. */
+/**
+ * BOOKING-DECISION-001: the Guest cannot cancel a confirmed booking. Admin may
+ * cancel before the session starts after a verified review (note required):
+ * full Guest refund, no penalty.
+ */
 CREATE OR REPLACE FUNCTION public.admin_cancel_booking(p_booking_id uuid, p_note text DEFAULT NULL)
 RETURNS public.bookings
 LANGUAGE plpgsql
@@ -820,6 +896,8 @@ DECLARE
   b bookings%rowtype;
 BEGIN
   IF NOT is_admin() THEN RAISE EXCEPTION 'ADMIN_ONLY'; END IF;
+  -- BOOKING-DECISION-001: only after a verified review, recorded as a note.
+  IF p_note IS NULL OR length(btrim(p_note)) < 5 THEN RAISE EXCEPTION 'REVIEW_NOTE_REQUIRED'; END IF;
   SELECT * INTO b FROM bookings WHERE id = p_booking_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'BOOKING_NOT_FOUND'; END IF;
   IF b.settled_at IS NOT NULL OR b.status NOT IN ('pending', 'confirmed', 'waiting') OR b.session_started_at IS NOT NULL THEN
@@ -933,7 +1011,21 @@ BEGIN
         'connected_seconds', COALESCE(sum(connected_seconds), 0)
       ) FROM bookings WHERE starts_at >= p_from AND starts_at < p_to
     ),
-    'outstanding_due', (SELECT COALESCE(sum(due_coins), 0) FROM booking_dues)
+    'outstanding_due', (SELECT COALESCE(sum(due_coins), 0) FROM booking_dues),
+    'due_recovered_from_instant_calls', (
+      SELECT COALESCE(sum(recovered_coins), 0) FROM booking_due_recoveries
+      WHERE source = 'instant_call' AND created_at >= p_from AND created_at < p_to
+    ),
+    -- BOOKING-DECISION-007: Listener early endings, flagged when repeated.
+    'listener_early_end', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object('listener_id', listener_id, 'count', cnt, 'repeated', cnt >= 2)
+                       ORDER BY cnt DESC)
+      FROM (
+        SELECT listener_id, count(*) AS cnt FROM bookings
+        WHERE end_reason = 'listener_left_early' AND starts_at >= p_from AND starts_at < p_to
+        GROUP BY listener_id
+      ) e
+    ), '[]'::jsonb)
   ) INTO v_result;
   RETURN v_result;
 END;
@@ -982,6 +1074,7 @@ REVOKE ALL ON FUNCTION public.booking_end_session(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.booking_extend(uuid, uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.settle_booking(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.process_due_bookings(integer) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.recover_booking_dues(integer) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.admin_update_booking_settings(boolean, integer, integer, integer) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.admin_cancel_booking(uuid, text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.admin_apply_booking_technical_refund(uuid, text) FROM PUBLIC, anon;
@@ -999,6 +1092,7 @@ GRANT EXECUTE ON FUNCTION public.booking_end_session(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.booking_extend(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.settle_booking(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.process_due_bookings(integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.recover_booking_dues(integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_update_booking_settings(boolean, integer, integer, integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_cancel_booking(uuid, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_apply_booking_technical_refund(uuid, text) TO authenticated;

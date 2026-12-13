@@ -82,18 +82,20 @@ Every page has loading (skeleton), empty, error (with retry) and feature-off sta
 | 1 | Minimum 10 minutes | `isValidDuration`, `validateBookingRequest` | `CHECK duration_minutes >= 10`, `BOOKING_TOO_SHORT` |
 | 2 | 1-minute gap | `violatesBookingGap`, `findAvailableStarts` | Exclusion constraint `bookings_listener_gap` on `[starts_at, ends_at + 1 min)` |
 | 3–5 | Fixed start/end; setup time inside the window; end never moves | `settleBooking` caps connected time | `_booking_settle` uses only `starts_at`/`ends_at` |
-| 6 | Late Listener → proportional Guest refund | `settleBooking` | `_booking_settle` (late minutes × locked rate) |
-| 7 | Listener paid only for connected time | `settleBooking` | whole connected minutes × locked listener rate |
+| 6 | Late Listener → proportional Guest refund (decision 006: actual late seconds, not rounded up) | `settleBooking` (per second, integer paisa, refund half-up) | `_booking_settle` (whole late minutes until BOOKING-DECISION-009) |
+| 7 | Listener paid only for connected time (decision 005: actual connected seconds) | `settleBooking` (per second, integer paisa, earning floored) | whole connected minutes × locked listener rate until BOOKING-DECISION-009 |
 | 8–9 | Guest early exit → no refund (10 min, exits at 4 → Listener paid 4, rest platform) | `settleBooking` | `booking_end_session` → `guest_left_early` |
 | 10 | Extension only if the next 10 minutes are free | `getExtensionState` | `booking_extend` (availability check + exclusion constraint) |
 | 11 | Guest cannot touch another Guest's booking | `canGuestModifyBooking` | RLS + participant checks in every function |
 | 12 | Next-booking waiting screen after the gap | `nextWaitingScreenAt` | — (UI) |
-| 13 | Listener no-show at +5 min: full refund, 10% penalty, deduct available balance, rest becomes due, recovered from future earnings | `settleBooking`, `recoverDueFromEarning` | `_booking_settle`, `booking_dues`, `process_due_bookings` |
-| 14 | Guest absent, Listener ready → no penalty | `settleBooking` | `no_show_party = 'guest'` |
+| 13 | Listener no-show at +5 min: full refund, 10% penalty (half-up, decision 008), deduct available balance, rest becomes due, recovered from ALL future earnings (decision 002) | `settleBooking`, `recoverDueFromEarning` | `_booking_settle`, `booking_dues`, `process_due_bookings`, `recover_booking_dues` (instant-call earnings, `booking_due_recoveries`; `finish_call` unchanged) |
+| 14 | Guest absent, Listener ready → no penalty, no Guest refund, no Listener pay (decision 003) | `settleBooking` | `no_show_party = 'guest'`, refund 0 even if the Listener was late |
 | 15 | Verified technical failure → refund unused time only | `settleBooking` | `admin_apply_booking_technical_refund` (once) |
-| 16 | Regular Admin audio/video rate | `lockRate` | `booking_settings` (defaults 10 coins/min, 50% share = existing instant rate) |
+| 16 | Regular Admin audio/video rate (decision 008: shared rate today) | `lockRate` | `booking_settings` (defaults 10 coins/min, 50% share = existing instant rate) |
 | 17 | Confirmed rate stays locked | `lockRate` stored on the booking | `guest_rate_coins` / `listener_rate_coins` on the row |
 | 18 | Instant calls unchanged | — | No existing function or table altered (verified by test) |
+| D-001 | Guest cannot cancel a confirmed booking; Admin cancels only after verified review, full refund | `canGuestCancelBooking`, mock `adminCancelBooking` (note required) | `admin_cancel_booking` raises `REVIEW_NOTE_REQUIRED` without a note |
+| D-007 | Listener ends early: no automatic penalty, paid for connected time, unused time refunded, repeated cases tracked | `settleBooking`, Admin report card | `admin_booking_report.listener_early_end` (count + `repeated`) |
 
 Extra protections in the database:
 - **Duplicate booking:** `UNIQUE (guest_id, client_request_id)` makes a retry return the same booking. A Guest also cannot hold two overlapping bookings (`bookings_guest_no_overlap`).
@@ -103,7 +105,7 @@ Extra protections in the database:
 
 ## 5. Mock calculation (UI only)
 
-The mock rate card uses ৳5/min for audio and ৳8/min for video, with a 50% Listener share.
+The mock rate card uses ৳5/min for audio and video (decision 008), with a 50% Listener share. Settlement is per second in integer paisa (decisions 005/006): refund rounds half-up, Listener earning rounds down, platform keeps the remainder.
 
 | Scenario | Guest pays | Refund | Listener | Platform |
 |---|---|---|---|---|
@@ -111,6 +113,9 @@ The mock rate card uses ৳5/min for audio and ৳8/min for video, with a 50% Li
 | Listener 2 min late | ৳50 | ৳10 | ৳20 (8 min) | ৳20 |
 | Guest exits after 4 min | ৳50 | ৳0 | ৳10 (4 min) | ৳40 |
 | Listener no-show, balance ৳3 | ৳50 | ৳50 | ৳0, penalty ৳5 (৳3 deducted, ৳2 due) | ৳5 penalty |
+| Listener 90 s late | ৳50 | ৳7.50 | ৳21.25 (8 min 30 s) | ৳21.25 |
+| Listener ends early after 5 min 30 s | ৳50 | ৳22.50 | ৳13.75 | ৳13.75 |
+| Guest no-show (Listener ready) | ৳50 | ৳0 | ৳0 | ৳50 |
 | Technical failure, 20 min, 12 connected | ৳100 | ৳40 | ৳30 | ৳30 |
 
 The mock is **not** connected to the live wallet. The database functions use the real coin units: 10 coins/min and 5 coins/min for the Listener.
@@ -120,7 +125,7 @@ The mock is **not** connected to the live wallet. The database functions use the
 - **Listener:** `create_booking_slot`, `update_booking_slot`, `set_booking_slot_enabled`, `booking_listener_check_in`.
 - **Guest:** `create_booking` (full fee reservation), `booking_guest_join`, `booking_extend`.
 - **Both participants:** `booking_mark_connected`, `booking_end_session`, `settle_booking`, `get_listener_booked_ranges` (no guest identity).
-- **Admin / system:** `process_due_bookings`, `admin_update_booking_settings`, `admin_cancel_booking`, `admin_apply_booking_technical_refund`, `admin_booking_report`.
+- **Admin / system:** `process_due_bookings`, `recover_booking_dues`, `admin_update_booking_settings`, `admin_cancel_booking`, `admin_apply_booking_technical_refund`, `admin_booking_report`.
 - **Internal, not executable by clients:** `_booking_settle`, `_booking_audit`, `_booking_participant_role`, `_booking_is_system`.
 
 All writes go through these functions. Clients only have `SELECT` under RLS. The feature is **OFF by default** (`booking_settings.feature_enabled = false`).
@@ -133,7 +138,7 @@ npm test            # Vitest: rules, fee preview, settlement, RPC contract
 npm run test:db     # Local Postgres: migrations + rule tests + concurrency tests
 ```
 
-`npm run test:db` builds a throwaway local database (`opurnota_booking_test`) on a minimal Supabase stub. It applies **all** migrations and proves that every pre-existing function, column, policy, constraint and trigger is byte-for-byte unchanged. It also re-applies the booking migrations to check idempotency, then runs 80 rule assertions and 17 concurrency checks. The concurrency checks run 20 parallel guests on one slot, duplicate submits, overspend races and parallel settlement. Never point it at a real project.
+`npm run test:db` builds a throwaway local database (`opurnota_booking_test`) on a minimal Supabase stub. It applies **all** migrations and proves that every pre-existing function, column, policy, constraint and trigger is byte-for-byte unchanged. It also re-applies the booking migrations to check idempotency, then runs 97 rule assertions and 21 concurrency checks (including parallel due recovery). The concurrency checks run 20 parallel guests on one slot, duplicate submits, overspend races and parallel settlement. Never point it at a real project.
 
 ## 8. Backend work still pending
 
@@ -141,10 +146,9 @@ npm run test:db     # Local Postgres: migrations + rule tests + concurrency test
 2. Schedule `process_due_bookings()` every minute (pg_cron or an Edge Function with the service role).
 3. Wire the pages to `lib/booking/api.ts` and Supabase realtime instead of the mock store. Add a role check on each page.
 4. Connect booked sessions to the WebRTC call panel through a booking-specific path. Call `booking_mark_connected` and `booking_end_session` from it. `request_call` / `finish_call` must **not** be reused, so instant-call billing and free minutes stay unchanged.
-5. Decide policies not covered by the locked rules:
-   - Guest cancellation of a *confirmed* booking (currently admin-only, with a full refund).
-   - Whether outstanding due should also be recovered from **instant-call** earnings. That would require changing `finish_call`, which this task does not do.
-   - Admin UI for verifying technical failures with evidence.
+5. Owner decisions 001–008 are approved and implemented (see `TASKS/booking-slots-v1-decisions.md`).
+   BOOKING-DECISION-009 (coin units for per-second DB settlement) is WAITING_FOR_OWNER; the database keeps whole-minute settlement until it is answered.
+   Schedule `recover_booking_dues()` together with `process_due_bookings()`.
 6. Platform revenue has no wallet. It is recorded in `booking_ledger` rows with `user_id = NULL`.
 7. Push notifications for booking reminders and check-in.
 

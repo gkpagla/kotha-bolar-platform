@@ -313,23 +313,35 @@ export function feePreview(rate: Pick<LockedRate, 'guestPerMinute' | 'listenerPe
 export interface SettlementInput {
   durationMinutes: number;
   rate: Pick<LockedRate, 'guestPerMinute' | 'listenerPerMinute'>;
-  /** Minutes after the fixed start the Listener checked in; null = never. */
-  listenerCheckInDelay: number | null;
+  /** Seconds after the fixed start the Listener checked in; null = never. */
+  listenerCheckInDelaySeconds: number | null;
   /** False when the Guest never joined although the Listener was ready. */
   guestArrived: boolean;
-  /** Actual connected service minutes (connection setup time excluded). */
-  connectedMinutes: number;
+  /** Actual connected service seconds (connection setup time excluded). */
+  connectedSeconds: number;
   endReason: SessionEndReason;
   /** Listener's mock balance available for a no-show penalty. */
   listenerBalance: number;
 }
 
 /**
- * Settles one booking according to the locked rules. The end time is fixed:
- * connected time can never exceed the booked window minus the late-join delay.
+ * Per-second money in integer paisa (BOOKING-DECISION-005/006).
+ * Sub-paisa rounding is interim pending BOOKING-DECISION-009:
+ * refunds round half-up, Listener earnings round down, platform keeps the rest.
+ */
+const perSecondRefund = (paisaPerMinute: number, seconds: number) =>
+  Math.floor((paisaPerMinute * seconds * 2 + 60) / 120);
+const perSecondEarning = (paisaPerMinute: number, seconds: number) =>
+  Math.floor((paisaPerMinute * seconds) / 60);
+
+/**
+ * Settles one booking according to the locked rules and approved decisions.
+ * The end time is fixed: connected time never exceeds the booked window minus
+ * the late-join delay.
  */
 export function settleBooking(input: SettlementInput): SettlementResult {
   const duration = input.durationMinutes;
+  const durationSeconds = duration * 60;
   const guestPaisa = toPaisa(input.rate.guestPerMinute);
   const listenerPaisa = toPaisa(input.rate.listenerPerMinute);
   const fee = guestPaisa * duration;
@@ -344,14 +356,15 @@ export function settleBooking(input: SettlementInput): SettlementResult {
     penaltyAmount: 0,
     penaltyDeducted: 0,
     dueAmount: 0,
-    paidMinutes: 0,
-    refundedMinutes: 0,
+    paidSeconds: 0,
+    refundedSeconds: 0,
   };
 
-  // Rule 13: Listener did not check in within the grace window.
-  const delay = input.listenerCheckInDelay;
-  if (delay === null || delay > LISTENER_CHECKIN_GRACE_MINUTES) {
-    const penalty = Math.round((fee * LISTENER_NO_SHOW_PENALTY_PERCENT) / 100);
+  // Rule 13: Listener did not check in within the 5-minute grace window.
+  const delay = input.listenerCheckInDelaySeconds;
+  if (delay === null || delay > LISTENER_CHECKIN_GRACE_MINUTES * 60) {
+    // BOOKING-DECISION-008: 10% penalty rounded half-up.
+    const penalty = Math.floor((fee * LISTENER_NO_SHOW_PENALTY_PERCENT + 50) / 100);
     const balance = Math.max(0, toPaisa(input.listenerBalance));
     const deducted = Math.min(balance, penalty);
     return {
@@ -359,7 +372,7 @@ export function settleBooking(input: SettlementInput): SettlementResult {
       status: 'no_show',
       noShowParty: 'listener',
       refundAmount: toTaka(fee),
-      refundedMinutes: duration,
+      refundedSeconds: durationSeconds,
       penaltyAmount: toTaka(penalty),
       penaltyDeducted: toTaka(deducted),
       dueAmount: toTaka(penalty - deducted),
@@ -368,48 +381,44 @@ export function settleBooking(input: SettlementInput): SettlementResult {
     };
   }
 
-  const lateMinutes = Math.max(0, Math.min(duration, Math.ceil(delay)));
-  const serviceable = duration - lateMinutes;
-  const connected = Math.max(0, Math.min(serviceable, Math.floor(input.connectedMinutes)));
-
-  // Rule 14: Guest absent while Listener was ready → no penalty for Listener.
+  // BOOKING-DECISION-003: Guest absent while Listener ready → no refund, no pay, no penalty.
   if (!input.guestArrived) {
-    const refund = guestPaisa * lateMinutes;
-    return {
-      ...base,
-      status: 'no_show',
-      noShowParty: 'guest',
-      refundAmount: toTaka(refund),
-      refundedMinutes: lateMinutes,
-      platformRevenue: toTaka(fee - refund),
-    };
+    return { ...base, status: 'no_show', noShowParty: 'guest', platformRevenue: toTaka(fee) };
   }
 
-  // Rule 6: late Listener → proportional refund of the late minutes.
-  let refundedMinutes = lateMinutes;
-  // Rule 15 (and Listener leaving early): unused service time is refunded.
+  const lateSeconds = Math.max(0, Math.min(durationSeconds, Math.floor(delay)));
+  const serviceable = durationSeconds - lateSeconds;
+  const connected = Math.max(0, Math.min(serviceable, Math.floor(input.connectedSeconds)));
+
+  // Rule 6 / BOOKING-DECISION-006: refund the actual late seconds, not rounded up to minutes.
+  let refundedSeconds = lateSeconds;
+  // Rule 15 + BOOKING-DECISION-007: technical failure or Listener ending early → unused time.
   if (input.endReason === 'technical_failure_verified' || input.endReason === 'listener_left_early') {
-    refundedMinutes = duration - connected;
+    refundedSeconds = durationSeconds - connected;
   }
-  // Rules 8/9: Guest leaving early gets no extra refund (only late minutes).
+  // Rules 8/9: Guest leaving early gets no extra refund.
 
-  const refund = guestPaisa * refundedMinutes;
-  const earning = listenerPaisa * connected; // Rule 7.
+  const refund = Math.min(fee, perSecondRefund(guestPaisa, refundedSeconds));
+  // Rule 7 / BOOKING-DECISION-005: Listener paid per actual connected second.
+  const earning = Math.min(fee - refund, perSecondEarning(listenerPaisa, connected));
   const status: BookingStatus =
-    input.endReason === 'technical_failure_verified' && refundedMinutes > 0 ? 'refunded' : 'completed';
+    input.endReason === 'technical_failure_verified' && refundedSeconds > 0 ? 'refunded' : 'completed';
 
   return {
     ...base,
     status,
     refundAmount: toTaka(refund),
-    refundedMinutes,
+    refundedSeconds,
     listenerEarning: toTaka(earning),
-    paidMinutes: connected,
+    paidSeconds: connected,
     platformRevenue: toTaka(fee - refund - earning),
   };
 }
 
-/** Rule 13: future Listener earnings recover any outstanding due first. */
+/**
+ * Rule 13 + BOOKING-DECISION-002: any future Listener earning (booking or
+ * regular instant call) recovers outstanding due first.
+ */
 export function recoverDueFromEarning(earning: number, due: number): {
   recovered: number;
   netEarning: number;

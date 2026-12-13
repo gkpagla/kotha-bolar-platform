@@ -95,10 +95,10 @@ export interface SettlementResult {
   penaltyAmount: number;
   penaltyDeducted: number;
   dueAmount: number;
-  /** Minutes of actual connected service time that were paid to the Listener. */
-  paidMinutes: number;
-  /** Minutes refunded to the Guest. */
-  refundedMinutes: number;
+  /** Seconds of actual connected service time paid to the Listener. */
+  paidSeconds: number;
+  /** Seconds refunded to the Guest. */
+  refundedSeconds: number;
 }
 
 export interface Booking {
@@ -114,10 +114,10 @@ export interface Booking {
   lockedRate: LockedRate;
   guestFee: number;
   createdAt: string;
-  /** Minutes after start the Listener checked in; null = not (yet) checked in. */
-  listenerCheckInDelay: number | null;
+  /** Seconds after start the Listener checked in; null = not (yet) checked in. */
+  listenerCheckInDelaySeconds: number | null;
   guestArrived: boolean | null;
-  connectedMinutes: number | null;
+  connectedSeconds: number | null;
   endReason: SessionEndReason | null;
   settlement: SettlementResult | null;
   audit: AuditEntry[];

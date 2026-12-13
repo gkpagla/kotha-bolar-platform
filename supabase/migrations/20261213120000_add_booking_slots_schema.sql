@@ -15,6 +15,7 @@
      - bookings              Guest bookings with locked rate and settlement
      - booking_dues          outstanding Listener no-show penalty (per Listener)
      - booking_ledger        every coin movement caused by a booking
+     - booking_due_recoveries  due recovered from any Listener earning (decision 002)
      - booking_audit_log     append-only audit history
 
   2. Integrity
@@ -183,6 +184,8 @@ CREATE TABLE IF NOT EXISTS public.booking_dues (
   due_coins integer NOT NULL DEFAULT 0 CHECK (due_coins >= 0),
   total_penalty_coins integer NOT NULL DEFAULT 0 CHECK (total_penalty_coins >= 0),
   total_recovered_coins integer NOT NULL DEFAULT 0 CHECK (total_recovered_coins >= 0),
+  -- BOOKING-DECISION-002: earnings credited after this moment recover the due.
+  due_since timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -211,6 +214,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS booking_ledger_single_earning
 CREATE INDEX IF NOT EXISTS booking_ledger_user_idx ON public.booking_ledger (user_id, created_at DESC);
 
 -- ---------------------------------------------------------------------------
+-- BOOKING-DECISION-002: unpaid no-show penalties are recovered from ALL future
+-- Listener earnings, including regular instant-call earnings. finish_call is
+-- not changed: earning transactions are scanned afterwards and each one is
+-- processed at most once (unique transaction_id).
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.booking_due_recoveries (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  listener_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  transaction_id uuid NOT NULL UNIQUE REFERENCES public.transactions(id) ON DELETE CASCADE,
+  source text NOT NULL CHECK (source IN ('booking', 'instant_call')),
+  earning_coins integer NOT NULL CHECK (earning_coins >= 0),
+  recovered_coins integer NOT NULL CHECK (recovered_coins >= 0 AND recovered_coins <= earning_coins),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS booking_due_recoveries_listener_idx
+  ON public.booking_due_recoveries (listener_id, created_at DESC);
+
+-- ---------------------------------------------------------------------------
 -- Audit history (append-only)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.booking_audit_log (
@@ -236,14 +257,17 @@ ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.booking_dues ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.booking_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.booking_audit_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.booking_due_recoveries ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON public.booking_settings, public.booking_slots, public.bookings,
-  public.booking_dues, public.booking_ledger, public.booking_audit_log FROM anon;
+  public.booking_dues, public.booking_ledger, public.booking_audit_log,
+  public.booking_due_recoveries FROM anon;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.booking_settings, public.booking_slots,
-  public.bookings, public.booking_dues, public.booking_ledger, public.booking_audit_log
-  FROM authenticated;
+  public.bookings, public.booking_dues, public.booking_ledger, public.booking_audit_log,
+  public.booking_due_recoveries FROM authenticated;
 GRANT SELECT ON public.booking_settings, public.booking_slots, public.bookings,
-  public.booking_dues, public.booking_ledger, public.booking_audit_log TO authenticated;
+  public.booking_dues, public.booking_ledger, public.booking_audit_log,
+  public.booking_due_recoveries TO authenticated;
 
 DROP POLICY IF EXISTS "Booking settings readable" ON public.booking_settings;
 CREATE POLICY "Booking settings readable" ON public.booking_settings
@@ -270,6 +294,10 @@ FOR SELECT TO authenticated USING (listener_id = auth.uid() OR public.is_admin()
 DROP POLICY IF EXISTS "Ledger visible to owner and admin" ON public.booking_ledger;
 CREATE POLICY "Ledger visible to owner and admin" ON public.booking_ledger
 FOR SELECT TO authenticated USING (user_id = auth.uid() OR public.is_admin());
+
+DROP POLICY IF EXISTS "Due recoveries visible to listener and admin" ON public.booking_due_recoveries;
+CREATE POLICY "Due recoveries visible to listener and admin" ON public.booking_due_recoveries
+FOR SELECT TO authenticated USING (listener_id = auth.uid() OR public.is_admin());
 
 DROP POLICY IF EXISTS "Audit visible to participants and admin" ON public.booking_audit_log;
 CREATE POLICY "Audit visible to participants and admin" ON public.booking_audit_log

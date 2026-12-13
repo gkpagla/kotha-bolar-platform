@@ -11,7 +11,7 @@ import {
 } from '@/components/booking/booking-ui';
 import { Switch } from '@/components/ui/switch';
 import {
-  ALL_STATUSES, END_REASON_LABEL, formatDate, formatMinutes, formatTaka, formatTimeRange,
+  ALL_STATUSES, END_REASON_LABEL, formatDate, formatDurationSeconds, formatMinutes, formatTaka, formatTimeRange,
   STATUS_LABEL, toBnDigits,
 } from '@/lib/booking/format';
 import { bookingActions, useBookingStore } from '@/lib/booking/mock-store';
@@ -161,6 +161,11 @@ function ReportTiles({ state }: { state: BookingStoreState }) {
     { label: 'জরিমানা', value: formatTaka(sum((b) => b.settlement!.penaltyAmount)) },
     { label: 'বকেয়া (বর্তমান)', value: formatTaka(state.ledgers.reduce((s, l) => s + l.dueAmount, 0)) },
   ];
+  // BOOKING-DECISION-007: Listener early endings, flagged for review when repeated.
+  const earlyEnds = state.listeners
+    .map((l) => ({ l, count: state.bookings.filter((b) => b.listenerId === l.id && b.endReason === 'listener_left_early').length }))
+    .filter((x) => x.count > 0)
+    .sort((a, z) => z.count - a.count);
   return (
     <section aria-labelledby="report-title">
       <h2 id="report-title" className="mb-2 flex items-center gap-2 text-sm font-bold">
@@ -174,7 +179,66 @@ function ReportTiles({ state }: { state: BookingStoreState }) {
           </div>
         ))}
       </div>
+      <div className="mt-2 rounded-2xl border border-gray-100 bg-white p-3">
+        <p className="text-xs font-bold text-gray-700">Listener আগে শেষ করেছেন (পর্যালোচনার জন্য)</p>
+        {earlyEnds.length === 0 ? (
+          <p className="mt-1 text-[11px] text-gray-500">কোনো ঘটনা নেই।</p>
+        ) : (
+          <ul className="mt-1 space-y-1">
+            {earlyEnds.map(({ l, count }) => (
+              <li key={l.id} className="flex items-center justify-between text-xs">
+                <span>{l.name}</span>
+                <span className={count >= 2 ? 'font-bold text-rose-600' : 'text-gray-600'}>
+                  {toBnDigits(count)} বার{count >= 2 ? ' · বারবার — পর্যালোচনা করুন' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-1 text-[11px] text-gray-500">স্বয়ংক্রিয় জরিমানা নেই; Listener সংযুক্ত সময়ের টাকা পান।</p>
+      </div>
     </section>
+  );
+}
+
+/** BOOKING-DECISION-001: Admin cancel only after a verified review, with a note. */
+function AdminCancel({ bookingId, fee }: { bookingId: string; fee: number }) {
+  const [openForm, setOpenForm] = useState(false);
+  const [note, setNote] = useState('');
+  const [msg, setMsg] = useState('');
+  if (!openForm) {
+    return (
+      <button type="button" onClick={() => setOpenForm(true)}
+        className="mt-2 rounded-lg bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-700">
+        যাচাই করে বাতিল (পূর্ণ রিফান্ড)
+      </button>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-2 rounded-xl border border-rose-100 bg-rose-50/50 p-3">
+      <label className="block text-[11px] font-bold text-gray-700">
+        যাচাই-পর্যালোচনার নোট
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2}
+          className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-1.5 text-sm font-normal"
+          placeholder="কী যাচাই করা হয়েছে লিখুন" />
+      </label>
+      <p className="text-[11px] text-gray-600">Guest পুরো {formatTaka(fee)} ফেরত পাবেন। Listener-এর কোনো জরিমানা নেই।</p>
+      {msg && <p role="alert" className="text-[11px] font-bold text-rose-600">{msg}</p>}
+      <div className="flex gap-2">
+        <button type="button"
+          onClick={() => {
+            const r = bookingActions.adminCancelBooking(bookingId, note);
+            if (!r.ok) setMsg(r.message ?? '');
+          }}
+          className="rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white">
+          বাতিল নিশ্চিত করুন
+        </button>
+        <button type="button" onClick={() => { setOpenForm(false); setMsg(''); }}
+          className="rounded-lg bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 ring-1 ring-gray-200">
+          ফিরে যান
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -263,7 +327,7 @@ function BookingsTable({ state, nowMinute }: { state: BookingStoreState; nowMinu
                 </button>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-x-4 rounded-xl bg-gray-50 px-3 py-2 sm:grid-cols-3">
-                <MoneyRow label="প্রকৃত সংযোগ" value={s ? formatMinutes(s.paidMinutes) : b.connectedMinutes !== null ? formatMinutes(b.connectedMinutes) : '—'} />
+                <MoneyRow label="প্রকৃত সংযোগ" value={s ? formatDurationSeconds(s.paidSeconds) : b.connectedSeconds !== null ? formatDurationSeconds(b.connectedSeconds) : '—'} />
                 <MoneyRow label="Guest ফি" value={formatTaka(b.guestFee)} />
                 <MoneyRow label="Listener আয়" value={s ? formatTaka(s.listenerEarning) : '—'} />
                 <MoneyRow label="রিফান্ড" value={s ? formatTaka(s.refundAmount) : '—'} tone={s && s.refundAmount > 0 ? 'green' : undefined} />
@@ -274,6 +338,9 @@ function BookingsTable({ state, nowMinute }: { state: BookingStoreState; nowMinu
                 লক করা রেট {formatTaka(b.lockedRate.guestPerMinute)}/মিনিট (Listener {formatTaka(b.lockedRate.listenerPerMinute)})
                 {b.endReason ? ` · ${END_REASON_LABEL[b.endReason]}` : ''}
               </p>
+              {!s && ['pending', 'confirmed', 'waiting'].includes(live) && nowMinute < rangeOf(b).start && (
+                <AdminCancel bookingId={b.id} fee={b.guestFee} />
+              )}
               {isOpen && (
                 <ol className="mt-3 space-y-2 border-l-2 border-orange-200 pl-4" aria-label="অডিট ইতিহাস">
                   {b.audit.map((a) => (

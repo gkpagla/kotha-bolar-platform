@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { formatDurationSeconds } from './format';
 import { auditEntry, buildMockState, mockId } from './mock-data';
 import {
   BOOKING_ERROR_TEXT,
@@ -113,17 +114,17 @@ function autoSettle(s: BookingStoreState, nowMinute: number): boolean {
     const r = rangeOf(b);
     const ledger = s.ledgers.find((l) => l.listenerId === b.listenerId);
     if (!ledger) continue;
-    const noShow = b.listenerCheckInDelay === null && nowMinute >= r.start + LISTENER_CHECKIN_GRACE_MINUTES;
+    const noShow = b.listenerCheckInDelaySeconds === null && nowMinute >= r.start + LISTENER_CHECKIN_GRACE_MINUTES;
     const ended = nowMinute >= r.end;
     if (!noShow && !ended) continue;
-    const delay = noShow ? null : b.listenerCheckInDelay;
-    const connected = delay === null ? 0 : b.durationMinutes - delay;
+    const delay = noShow ? null : b.listenerCheckInDelaySeconds;
+    const connected = delay === null ? 0 : Math.max(0, b.durationMinutes * 60 - delay);
     const result = settleBooking({
       durationMinutes: b.durationMinutes,
       rate: b.lockedRate,
-      listenerCheckInDelay: delay,
+      listenerCheckInDelaySeconds: delay,
       guestArrived: true,
-      connectedMinutes: connected,
+      connectedSeconds: connected,
       endReason: 'time_up',
       listenerBalance: ledger.mockBalance,
     });
@@ -139,7 +140,7 @@ function autoSettle(s: BookingStoreState, nowMinute: number): boolean {
     b.status = result.status;
     b.settlement = result;
     b.guestArrived = true;
-    b.connectedMinutes = result.paidMinutes;
+    b.connectedSeconds = result.paidSeconds;
     b.endReason = 'time_up';
     b.audit.push(
       auditEntry(
@@ -148,7 +149,7 @@ function autoSettle(s: BookingStoreState, nowMinute: number): boolean {
         noShow ? 'Listener নো-শো চিহ্নিত' : 'সেটেলমেন্ট (মক)',
         noShow
           ? `৫ মিনিটে চেক-ইন হয়নি · জরিমানা ৳${result.penaltyAmount}`
-          : `প্রদত্ত ${result.paidMinutes} মিনিট`,
+          : `প্রদত্ত ${formatDurationSeconds(result.paidSeconds)}`,
       ),
     );
     changed = true;
@@ -231,9 +232,9 @@ export const bookingActions = {
         lockedRate: locked,
         guestFee: fee,
         createdAt: at,
-        listenerCheckInDelay: null,
+        listenerCheckInDelaySeconds: null,
         guestArrived: null,
-        connectedMinutes: null,
+        connectedSeconds: null,
         endReason: null,
         settlement: null,
         audit: [
@@ -257,6 +258,26 @@ export const bookingActions = {
       const t = s.bookings.find((x) => x.id === bookingId)!;
       t.status = 'cancelled';
       t.audit.push(auditEntry(nowMinute, 'guest', 'বুকিং বাতিল', 'পেমেন্ট নিশ্চিত হওয়ার আগে'));
+    });
+    return { ok: true };
+  },
+
+  /**
+   * BOOKING-DECISION-001: Admin cancels a not-yet-started booking after a
+   * verified review (note required). Full Guest refund, no penalty.
+   */
+  adminCancelBooking(bookingId: string, reviewNote: string, nowMinute = toEpochMinute(Date.now())): ActionResult {
+    const b = state?.bookings.find((x) => x.id === bookingId);
+    if (!b) return { ok: false, message: 'বুকিং পাওয়া যায়নি।' };
+    const note = reviewNote.trim();
+    if (note.length < 5) return { ok: false, message: 'যাচাই-পর্যালোচনার নোট (কমপক্ষে ৫ অক্ষর) লিখুন।' };
+    if (b.settlement || !['pending', 'confirmed', 'waiting'].includes(b.status) || nowMinute >= rangeOf(b).start) {
+      return { ok: false, message: 'এই বুকিং বাতিল করা যাবে না।' };
+    }
+    mutate((s) => {
+      const t = s.bookings.find((x) => x.id === bookingId)!;
+      t.status = 'cancelled';
+      t.audit.push(auditEntry(nowMinute, 'admin', 'অ্যাডমিন বাতিল করেছেন', `পূর্ণ রিফান্ড ৳${t.guestFee} · নোট: ${note}`));
     });
     return { ok: true };
   },
@@ -293,9 +314,11 @@ export const bookingActions = {
     }
     mutate((s) => {
       const t = s.bookings.find((x) => x.id === bookingId)!;
-      const delay = Math.max(0, nowMinute - r.start);
-      t.listenerCheckInDelay = delay;
-      t.audit.push(auditEntry(nowMinute, 'listener', 'Listener চেক-ইন', delay > 0 ? `${delay} মিনিট দেরি` : 'সময়মতো'));
+      const delay = Math.max(0, nowMinute - r.start) * 60;
+      t.listenerCheckInDelaySeconds = delay;
+      t.audit.push(
+        auditEntry(nowMinute, 'listener', 'Listener চেক-ইন', delay > 0 ? `${formatDurationSeconds(delay)} দেরি` : 'সময়মতো'),
+      );
     });
     return { ok: true };
   },

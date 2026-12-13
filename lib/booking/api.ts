@@ -58,6 +58,7 @@ export const BOOKING_RPC_ERRORS: Record<string, string> = {
   TECHNICAL_REFUND_NOT_ALLOWED: 'এই বুকিংয়ে কারিগরি রিফান্ড প্রযোজ্য নয়।',
   NOTHING_TO_REFUND: 'ফেরত দেওয়ার মতো অব্যবহৃত সময় নেই।',
   ADMIN_ONLY: 'শুধু অ্যাডমিন এটি করতে পারেন।',
+  REVIEW_NOTE_REQUIRED: 'যাচাই-পর্যালোচনার নোট (কমপক্ষে ৫ অক্ষর) লিখুন।',
   SETTLEMENT_INVARIANT: 'হিসাব মেলেনি — অ্যাডমিনকে জানান।',
 };
 
@@ -105,10 +106,14 @@ export const bookingApi = {
         p_feature_enabled: p.featureEnabled ?? null, p_audio_rate_coins: p.audioRate ?? null,
         p_video_rate_coins: p.videoRate ?? null, p_listener_share_percent: p.listenerShare ?? null,
       }),
-    cancel: (bookingId: string, note?: string) => call<unknown>('admin_cancel_booking', { p_booking_id: bookingId, p_note: note ?? null }),
+    /** BOOKING-DECISION-001: a verified-review note is required. */
+    cancel: (bookingId: string, reviewNote: string) =>
+      call<unknown>('admin_cancel_booking', { p_booking_id: bookingId, p_note: reviewNote }),
     technicalRefund: (bookingId: string, note?: string) =>
       call<unknown>('admin_apply_booking_technical_refund', { p_booking_id: bookingId, p_note: note ?? null }),
     processDue: (limit = 200) => call<number>('process_due_bookings', { p_limit: limit }),
+    /** BOOKING-DECISION-002: recover dues from later instant-call earnings. */
+    recoverDues: (limit = 500) => call<number>('recover_booking_dues', { p_limit: limit }),
     report: (from?: string, to?: string) =>
       call<Record<string, unknown>>('admin_booking_report', { ...(from ? { p_from: from } : {}), ...(to ? { p_to: to } : {}) }),
   },

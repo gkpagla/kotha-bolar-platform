@@ -257,8 +257,8 @@ describe('fee preview and rate lock', () => {
 
 describe('settlement (mock)', () => {
   const base = {
-    durationMinutes: 10, rate: RATE, listenerCheckInDelay: 0, guestArrived: true,
-    connectedMinutes: 10, endReason: 'time_up' as const, listenerBalance: 100,
+    durationMinutes: 10, rate: RATE, listenerCheckInDelaySeconds: 0, guestArrived: true,
+    connectedSeconds: 600, endReason: 'time_up' as const, listenerBalance: 100,
   };
 
   it('full connection: Listener receives ৳25', () => {
@@ -267,22 +267,37 @@ describe('settlement (mock)', () => {
   });
 
   it('Listener 2 minutes late: Guest refund ৳10, Listener paid 8 minutes', () => {
-    const r = settleBooking({ ...base, listenerCheckInDelay: 2, connectedMinutes: 10 });
-    expect(r).toMatchObject({ refundAmount: 10, listenerEarning: 20, paidMinutes: 8, platformRevenue: 20 });
+    const r = settleBooking({ ...base, listenerCheckInDelaySeconds: 120, connectedSeconds: 600 });
+    expect(r).toMatchObject({ refundAmount: 10, listenerEarning: 20, paidSeconds: 480, refundedSeconds: 120, platformRevenue: 20 });
+  });
+
+  it('decision 006: late seconds are refunded proportionally, not rounded up to minutes', () => {
+    // 90 s late at ৳5/min → ৳7.50 refund; 510 s paid at ৳2.50/min → ৳21.25.
+    const r = settleBooking({ ...base, listenerCheckInDelaySeconds: 90, connectedSeconds: 600 });
+    expect(r).toMatchObject({ refundAmount: 7.5, listenerEarning: 21.25, paidSeconds: 510, platformRevenue: 21.25 });
+  });
+
+  it('decision 005: sub-paisa remainders — refund half-up, earning floored, totals balance', () => {
+    // 1 s late at ৳5/min = 8.33 paisa → 8 paisa refund; 599 s at 250 paisa/min = 2495.83 → 2495 paisa.
+    const r = settleBooking({ ...base, listenerCheckInDelaySeconds: 1, connectedSeconds: 600 });
+    expect(r).toMatchObject({ refundAmount: 0.08, listenerEarning: 24.95, paidSeconds: 599 });
+    expect(Math.round((r.refundAmount + r.listenerEarning + r.platformRevenue) * 100)).toBe(5000);
+    // 2 s late = 16.67 paisa → 17 paisa (half-up).
+    expect(settleBooking({ ...base, listenerCheckInDelaySeconds: 2 }).refundAmount).toBe(0.17);
   });
 
   it('connection setup time does not extend the session or get paid', () => {
-    const r = settleBooking({ ...base, connectedMinutes: 9 });
-    expect(r).toMatchObject({ refundAmount: 0, listenerEarning: 22.5, paidMinutes: 9 });
+    const r = settleBooking({ ...base, connectedSeconds: 540 });
+    expect(r).toMatchObject({ refundAmount: 0, listenerEarning: 22.5, paidSeconds: 540 });
   });
 
   it('Guest ends a 10-minute session after 4 minutes: no refund, Listener paid 4 minutes', () => {
-    const r = settleBooking({ ...base, connectedMinutes: 4, endReason: 'guest_left_early' });
+    const r = settleBooking({ ...base, connectedSeconds: 240, endReason: 'guest_left_early' });
     expect(r).toMatchObject({ refundAmount: 0, listenerEarning: 10, platformRevenue: 40, status: 'completed' });
   });
 
   it('Listener no-show: full refund and 10% penalty with partial due', () => {
-    const r = settleBooking({ ...base, listenerCheckInDelay: null, connectedMinutes: 0, listenerBalance: 3 });
+    const r = settleBooking({ ...base, listenerCheckInDelaySeconds: null, connectedSeconds: 0, listenerBalance: 3 });
     expect(r).toMatchObject({
       status: 'no_show', noShowParty: 'listener', refundAmount: 50, listenerEarning: 0,
       penaltyAmount: 5, penaltyDeducted: 3, dueAmount: 2, platformRevenue: 5,
@@ -291,18 +306,35 @@ describe('settlement (mock)', () => {
   });
 
   it('check-in after 5 minutes counts as Listener no-show', () => {
-    expect(settleBooking({ ...base, listenerCheckInDelay: 6 }).noShowParty).toBe('listener');
-    expect(settleBooking({ ...base, listenerCheckInDelay: 5 }).noShowParty).toBeNull();
+    expect(settleBooking({ ...base, listenerCheckInDelaySeconds: 301 }).noShowParty).toBe('listener');
+    expect(settleBooking({ ...base, listenerCheckInDelaySeconds: 300 }).noShowParty).toBeNull();
   });
 
   it('Guest absent while Listener ready: no Listener penalty', () => {
-    const r = settleBooking({ ...base, guestArrived: false, connectedMinutes: 0 });
-    expect(r).toMatchObject({ status: 'no_show', noShowParty: 'guest', penaltyAmount: 0, dueAmount: 0, refundAmount: 0 });
+    const r = settleBooking({ ...base, guestArrived: false, connectedSeconds: 0 });
+    // BOOKING-DECISION-003: no Guest refund, no Listener payment.
+    expect(r).toMatchObject({ status: 'no_show', noShowParty: 'guest', penaltyAmount: 0, dueAmount: 0, refundAmount: 0, listenerEarning: 0, platformRevenue: 50 });
+    // Even if the Listener checked in late, a Guest no-show is not refunded.
+    expect(settleBooking({ ...base, listenerCheckInDelaySeconds: 120, guestArrived: false }).refundAmount).toBe(0);
   });
 
   it('verified technical failure refunds only unused time', () => {
-    const r = settleBooking({ ...base, durationMinutes: 20, connectedMinutes: 12, endReason: 'technical_failure_verified' });
+    const r = settleBooking({ ...base, durationMinutes: 20, connectedSeconds: 720, endReason: 'technical_failure_verified' });
     expect(r).toMatchObject({ status: 'refunded', refundAmount: 40, listenerEarning: 30, platformRevenue: 30 });
+  });
+
+  it('decision 007: Listener ending early refunds unused time with no penalty', () => {
+    const r = settleBooking({ ...base, connectedSeconds: 330, endReason: 'listener_left_early' });
+    expect(r).toMatchObject({ status: 'completed', refundAmount: 22.5, listenerEarning: 13.75, penaltyAmount: 0, dueAmount: 0 });
+  });
+
+  it('decision 008: no-show penalty rounds half-up to the paisa', () => {
+    // 11 min × ৳5.05 = ৳55.55 → 10% = 555.5 paisa → 556 paisa.
+    const r = settleBooking({
+      ...base, durationMinutes: 11, rate: { ...RATE, guestPerMinute: 5.05 },
+      listenerCheckInDelaySeconds: null, connectedSeconds: 0,
+    });
+    expect(r.penaltyAmount).toBe(5.56);
   });
 
   it('future earnings recover outstanding due', () => {
@@ -347,6 +379,6 @@ describe('mock seed', () => {
     }
     expect(s.bookings.every((x) => x.durationMinutes >= MIN_BOOKING_MINUTES)).toBe(true);
     const ledger = s.ledgers.find((l) => l.listenerId === 'listener-me')!;
-    expect(ledger.dueAmount).toBe(16); // ৳32 penalty − ৳6 balance − ৳10 recovered
+    expect(ledger.dueAmount).toBe(4); // ৳20 penalty (40 min × ৳5, decision 008) − ৳6 balance − ৳10 recovered
   });
 });

@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { useAuth } from '@/lib/auth-context';
 import {
-  END_REASON_LABEL, formatDate, formatMinutes, formatTaka, formatTime, formatTimeRange,
+  END_REASON_LABEL, formatDate, formatDurationSeconds, formatMinutes, formatTaka, formatTime, formatTimeRange,
   SESSION_MODE_LABEL, toBnDigits,
 } from '@/lib/booking/format';
 import { MOCK_GUEST_ID } from '@/lib/booking/mock-data';
@@ -501,7 +501,7 @@ function UpcomingCard({
       {live === 'waiting' && (
         <p className="mt-3 flex items-center gap-2 rounded-xl bg-violet-50 px-3 py-2 text-xs text-violet-700">
           <Hourglass size={14} aria-hidden /> ওয়েটিং রুম খোলা — নির্দিষ্ট সময়ে সেশন শুরু হবে।
-          {booking.listenerCheckInDelay !== null ? ' Listener প্রস্তুত।' : ' Listener এখনো চেক-ইন করেননি।'}
+          {booking.listenerCheckInDelaySeconds !== null ? ' Listener প্রস্তুত।' : ' Listener এখনো চেক-ইন করেননি।'}
         </p>
       )}
 
@@ -571,7 +571,7 @@ function HistoryCard({ booking, state }: { booking: Booking; state: BookingStore
         <div className="mt-3 rounded-xl bg-gray-50 px-3 py-2">
           <MoneyRow label="বুকিং ফি" value={formatTaka(s.guestFee)} />
           <MoneyRow label="রিফান্ড" value={formatTaka(s.refundAmount)} tone={s.refundAmount > 0 ? 'green' : 'gray'} />
-          <MoneyRow label="প্রকৃত সংযোগ" value={formatMinutes(s.paidMinutes)} />
+          <MoneyRow label="প্রকৃত সংযোগ" value={formatDurationSeconds(s.paidSeconds)} />
           <p className="mt-1 flex items-center gap-1 text-[11px] text-gray-500">
             <TimerReset size={12} aria-hidden />
             {s.noShowParty === 'listener'

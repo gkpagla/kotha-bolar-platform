@@ -17,7 +17,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/lib/auth-context';
 import {
-  dhakaDateKey, dhakaToIso, formatDate, formatMinutes, formatTaka, formatTime, formatTimeRange,
+  dhakaDateKey, dhakaToIso, formatDate, formatDurationSeconds, formatMinutes, formatTaka, formatTime, formatTimeRange,
   SLOT_OFFER_LABEL, toBnDigits, toTimeInputValue,
 } from '@/lib/booking/format';
 import { MOCK_LISTENER_ID } from '@/lib/booking/mock-data';
@@ -174,7 +174,7 @@ function WaitingScreen({
     nowMinute >= r.start - WAITING_ROOM_OPENS_MINUTES ||
     (Number.isFinite(prevEnd) && nowMinute >= nextWaitingScreenAt({ start: prevEnd, end: prevEnd }));
   if (!waitingOpen) return null;
-  const checkedIn = n.listenerCheckInDelay !== null;
+  const checkedIn = n.listenerCheckInDelaySeconds !== null;
   const canCheckIn = !checkedIn && nowMinute >= r.start - WAITING_ROOM_OPENS_MINUTES && nowMinute < r.start + LISTENER_CHECKIN_GRACE_MINUTES;
 
   return (
@@ -480,7 +480,7 @@ function BookingList({
   const row = (b: Booking) => {
     const live = deriveLiveStatus(b, nowMinute);
     const r = rangeOf(b);
-    const checkedIn = b.listenerCheckInDelay !== null;
+    const checkedIn = b.listenerCheckInDelaySeconds !== null;
     const noShowRisk = !checkedIn && !isTerminalStatus(b.status) && nowMinute >= r.start;
     const income = b.settlement ? b.settlement.listenerEarning : feePreview(b.lockedRate, b.durationMinutes).listenerIncome;
     return (
@@ -511,7 +511,7 @@ function BookingList({
             <p className="text-gray-500">চেক-ইন</p>
             <p className={`flex items-center justify-center gap-1 font-bold ${checkedIn ? 'text-green-700' : 'text-gray-600'}`}>
               {checkedIn ? <UserCheck size={12} aria-hidden /> : null}
-              {checkedIn ? (b.listenerCheckInDelay ? `${toBnDigits(b.listenerCheckInDelay)} মি. দেরি` : 'সময়মতো') : 'হয়নি'}
+              {checkedIn ? (b.listenerCheckInDelaySeconds ? `${formatDurationSeconds(b.listenerCheckInDelaySeconds)} দেরি` : 'সময়মতো') : 'হয়নি'}
             </p>
           </div>
           <div className="rounded-xl bg-gray-50 p-2">

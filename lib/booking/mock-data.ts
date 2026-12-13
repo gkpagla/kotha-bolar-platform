@@ -27,10 +27,14 @@ import type {
 export const MOCK_GUEST_ID = 'guest-me';
 export const MOCK_LISTENER_ID = 'listener-me';
 
-/** Mock of the regular Admin rate (taka/min). Example rule: ৳5 → Listener ৳2.50. */
+/**
+ * Mock of the regular Admin rate (taka/min). Example rule: ৳5 → Listener ৳2.50.
+ * BOOKING-DECISION-008: audio and video use the current regular rate; the
+ * instant-call system has one shared rate today, so video = audio.
+ */
 export const DEFAULT_RATE_CARD: RateCard = {
   audioPerMinute: 5,
-  videoPerMinute: 8,
+  videoPerMinute: 5,
   listenerSharePercent: 50,
   updatedAt: '2026-12-01T00:00:00.000Z',
 };
@@ -170,9 +174,9 @@ export function buildMockState(nowMs: number = Date.now()): BookingStoreState {
       lockedRate: locked,
       guestFee: fee,
       createdAt: fromEpochMinute(p.start - 120),
-      listenerCheckInDelay: p.checkIn ?? null,
+      listenerCheckInDelaySeconds: p.checkIn === undefined || p.checkIn === null ? null : p.checkIn * 60,
       guestArrived: p.settle ? p.settle.guestArrived : null,
-      connectedMinutes: p.settle ? settlement?.paidMinutes ?? 0 : null,
+      connectedSeconds: p.settle ? settlement?.paidSeconds ?? 0 : null,
       endReason: p.settle ? p.settle.endReason : null,
       settlement,
       audit,
@@ -183,32 +187,43 @@ export function buildMockState(nowMs: number = Date.now()): BookingStoreState {
   make({
     id: 'bk-noshow-listener', slotId: 'slot-past', listenerId: MOCK_LISTENER_ID, guestId: 'guest-sakib',
     start: n - 3 * day, duration: 40, mode: 'video',
-    settle: { listenerCheckInDelay: null, guestArrived: true, connectedMinutes: 0, endReason: 'time_up' },
+    settle: { listenerCheckInDelaySeconds: null, guestArrived: true, connectedSeconds: 0, endReason: 'time_up' },
   });
   make({
     id: 'bk-technical', slotId: 'slot-past', listenerId: 'listener-tanvir', guestId: MOCK_GUEST_ID,
     start: n - 3 * day + 60, duration: 20, mode: 'audio', checkIn: 0,
-    settle: { listenerCheckInDelay: 0, guestArrived: true, connectedMinutes: 12, endReason: 'technical_failure_verified' },
+    settle: { listenerCheckInDelaySeconds: 0, guestArrived: true, connectedSeconds: 735, endReason: 'technical_failure_verified' },
   });
   make({
     id: 'bk-late-join', slotId: 'slot-past', listenerId: 'listener-sumaiya', guestId: MOCK_GUEST_ID,
     start: n - 2 * day, duration: 10, mode: 'audio', checkIn: 2,
-    settle: { listenerCheckInDelay: 2, guestArrived: true, connectedMinutes: 8, endReason: 'time_up' },
+    settle: { listenerCheckInDelaySeconds: 120, guestArrived: true, connectedSeconds: 480, endReason: 'time_up' },
   });
   make({
     id: 'bk-full', slotId: 'slot-past', listenerId: 'listener-arif', guestId: MOCK_GUEST_ID,
     start: n - day, duration: 10, mode: 'audio', checkIn: 0,
-    settle: { listenerCheckInDelay: 0, guestArrived: true, connectedMinutes: 10, endReason: 'time_up' },
+    settle: { listenerCheckInDelaySeconds: 0, guestArrived: true, connectedSeconds: 600, endReason: 'time_up' },
   });
   make({
     id: 'bk-guest-early', slotId: 'slot-past', listenerId: MOCK_LISTENER_ID, guestId: 'guest-mitu',
     start: n - day + 30, duration: 10, mode: 'audio', checkIn: 0,
-    settle: { listenerCheckInDelay: 0, guestArrived: true, connectedMinutes: 4, endReason: 'guest_left_early' },
+    settle: { listenerCheckInDelaySeconds: 0, guestArrived: true, connectedSeconds: 240, endReason: 'guest_left_early' },
   });
   make({
     id: 'bk-noshow-guest', slotId: 'slot-past', listenerId: 'listener-tanvir', guestId: 'guest-rafi',
     start: n - day + 90, duration: 20, mode: 'video', checkIn: 0,
-    settle: { listenerCheckInDelay: 0, guestArrived: false, connectedMinutes: 0, endReason: 'time_up' },
+    settle: { listenerCheckInDelaySeconds: 0, guestArrived: false, connectedSeconds: 0, endReason: 'time_up' },
+  });
+  // BOOKING-DECISION-007: repeated Listener early endings are tracked for Admin review.
+  make({
+    id: 'bk-listener-early-1', slotId: 'slot-past', listenerId: 'listener-arif', guestId: 'guest-rafi',
+    start: n - 2 * day + 120, duration: 10, mode: 'audio', checkIn: 0,
+    settle: { listenerCheckInDelaySeconds: 0, guestArrived: true, connectedSeconds: 330, endReason: 'listener_left_early' },
+  });
+  make({
+    id: 'bk-listener-early-2', slotId: 'slot-past', listenerId: 'listener-arif', guestId: 'guest-mitu',
+    start: n - day + 150, duration: 10, mode: 'audio', checkIn: 0,
+    settle: { listenerCheckInDelaySeconds: 0, guestArrived: true, connectedSeconds: 420, endReason: 'listener_left_early' },
   });
   make({
     id: 'bk-cancelled', slotId: 'slot-arif-today', listenerId: 'listener-arif', guestId: 'guest-mitu',

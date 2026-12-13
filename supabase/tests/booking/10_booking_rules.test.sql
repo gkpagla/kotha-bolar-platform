@@ -215,7 +215,9 @@ RESET ROLE;
 SELECT t.login(:ADMIN);
 SET ROLE authenticated;
 SELECT audio_rate_coins FROM admin_update_booking_settings(NULL, 10, NULL, NULL);
-SELECT t.eq((admin_cancel_booking(:'b3', 'test')).refund_coins, 200, 'admin cancel refunds the full reserve');
+SELECT t.throws($$SELECT admin_cancel_booking('$$ || :'b3' || $$', NULL)$$, 'REVIEW_NOTE_REQUIRED', 'decision 001: admin cancel needs a review note');
+SELECT t.throws($$SELECT admin_cancel_booking('$$ || :'b3' || $$', '   ')$$, 'REVIEW_NOTE_REQUIRED', 'decision 001: blank review note refused');
+SELECT t.eq((admin_cancel_booking(:'b3', 'verified by phone review')).refund_coins, 200, 'admin cancel refunds the full reserve');
 RESET ROLE;
 SELECT t.eq(t.bal(:G1), 900, 'guest wallet restored after admin cancel');
 
@@ -322,13 +324,55 @@ SELECT t.eq(:rec, 7, 'due recovered from next earning');
 SELECT t.eq((SELECT due_coins FROM booking_dues), 0, 'due cleared');
 RESET ROLE;
 SELECT t.eq(t.bal(:LN), 43, 'listener receives earning minus recovered due (50 − 7)');
+SELECT t.ok(EXISTS (SELECT 1 FROM booking_due_recoveries WHERE listener_id = :LN AND source = 'booking'),
+  'booking earning marked as already processed for due recovery');
+
+-- 5e2. BOOKING-DECISION-002: due recovered from later instant-call earnings (finish_call untouched).
+UPDATE wallets SET balance = 0 WHERE user_id = :LN;
+SELECT t.login(:GF);
+SET ROLE authenticated;
+SELECT create_booking(:'slot_n', t.h(340), 10, 'audio', gen_random_uuid()) AS s_ns2 \gset
+RESET ROLE;
+SELECT t.shift(:'s_ns2', 340 + 60 + 6);
+SELECT t.login(:ADMIN);
+SET ROLE authenticated;
+SELECT t.ok(process_due_bookings(50) >= 1, 'second no-show settled');
+RESET ROLE;
+SELECT t.eq((SELECT due_coins FROM booking_dues WHERE listener_id = :LN), 10, 'new due created (balance zero)');
+SELECT t.ok((SELECT due_since FROM booking_dues WHERE listener_id = :LN) IS NOT NULL, 'due_since recorded');
+-- An instant-call earning from before the due must be ignored.
+INSERT INTO transactions (user_id, amount, type, description, created_at)
+  VALUES (:LN, 30, 'earning', 'old instant call', now() - interval '1 day');
+-- Two instant-call earnings after the due (as finish_call records them).
+UPDATE wallets SET balance = balance + 6 WHERE user_id = :LN;
+INSERT INTO transactions (user_id, amount, type, description) VALUES (:LN, 6, 'earning', 'instant call 1');
+UPDATE wallets SET balance = balance + 20 WHERE user_id = :LN;
+INSERT INTO transactions (user_id, amount, type, description) VALUES (:LN, 20, 'earning', 'instant call 2');
+SELECT t.login(:LN);
+SET ROLE authenticated;
+SELECT t.throws($$SELECT recover_booking_dues(10)$$, 'ADMIN_ONLY', 'due recovery admin/system only');
+SELECT t.ok(NOT EXISTS (SELECT 1 FROM booking_due_recoveries WHERE listener_id <> auth.uid()), 'due recoveries RLS: own rows only');
+RESET ROLE;
+SELECT t.login(:ADMIN);
+SET ROLE authenticated;
+SELECT t.eq(recover_booking_dues(100), 10, 'decision 002: 10 coins recovered from instant-call earnings');
+SELECT t.eq(recover_booking_dues(100), 0, 'recovery is idempotent');
+RESET ROLE;
+SELECT t.eq((SELECT due_coins FROM booking_dues WHERE listener_id = :LN), 0, 'due cleared by instant-call earnings');
+SELECT t.ok((SELECT due_since FROM booking_dues WHERE listener_id = :LN) IS NULL, 'due_since reset when cleared');
+SELECT t.eq(t.bal(:LN), 16, 'wallet: 6 + 20 earned − 10 recovered');
+SELECT t.eq((SELECT string_agg(recovered_coins::text, ',' ORDER BY created_at, earning_coins) FROM booking_due_recoveries
+             WHERE listener_id = :LN AND source = 'instant_call'), '6,4', 'recovered 6 then 4; old earning ignored');
+SELECT t.eq((SELECT count(*)::int FROM transactions WHERE user_id = :LN AND type = 'spend' AND amount < 0
+             AND description = 'আগাম বুকিং বকেয়া জরিমানা আদায়'), 2, 'each recovery recorded as a wallet transaction');
 
 -- 5f. Guest absent, Listener ready → no Listener penalty.
 SELECT t.login(:GF);
 SET ROLE authenticated;
 SELECT create_booking(:'slot_f', t.h(245), 10, 'audio', gen_random_uuid()) AS s_gns \gset
 RESET ROLE;
-UPDATE bookings SET listener_checked_in_at = starts_at, status = 'waiting' WHERE id = :'s_gns';
+-- Listener checked in 2 minutes late: decision 003 still gives the absent Guest no refund.
+UPDATE bookings SET listener_checked_in_at = starts_at + interval '2 minutes', status = 'waiting' WHERE id = :'s_gns';
 SELECT t.shift(:'s_gns', 245 + 70);
 SELECT t.login(:ADMIN);
 SET ROLE authenticated;
@@ -414,6 +458,8 @@ SELECT t.login(:ADMIN);
 SET ROLE authenticated;
 SELECT t.ok((admin_booking_report(now() - interval '2 days', now() + interval '2 days') -> 'totals' ->> 'bookings')::int >= 8, 'admin report totals');
 SELECT t.ok((SELECT count(*) FROM booking_audit_log) > 20, 'audit history recorded');
+SELECT t.ok(jsonb_typeof(admin_booking_report(now() - interval '2 days', now() + interval '2 days') -> 'listener_early_end') = 'array', 'decision 007: early-end tracking in report');
+SELECT t.ok((admin_booking_report(now() - interval '2 days', now() + interval '2 days') ->> 'due_recovered_from_instant_calls')::int >= 10, 'report shows instant-call due recovery');
 RESET ROLE;
 SELECT t.login(:GF);
 SET ROLE authenticated;

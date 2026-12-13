@@ -91,6 +91,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   listener_no_show: 'Listener নো-শো',
   admin_cancelled: 'অ্যাডমিন বাতিল করেছেন',
   technical_refund: 'কারিগরি ত্রুটির রিফান্ড',
+  due_recovered: 'বকেয়া জরিমানা আদায় (আয় থেকে)',
 };
 
 export function mapSettings(row: SettingsRow | null): { featureEnabled: boolean; rateCard: RateCard } {
@@ -117,8 +118,8 @@ export function mapSlot(row: SlotRow): AvailabilitySlot {
   };
 }
 
-const minutesBetween = (a: string, b: string) =>
-  Math.max(0, Math.ceil((new Date(b).getTime() - new Date(a).getTime()) / 60_000));
+const secondsBetween = (a: string, b: string) =>
+  Math.max(0, Math.floor((new Date(b).getTime() - new Date(a).getTime()) / 1000));
 
 export function mapAudit(row: AuditRow): AuditEntry {
   const note = row.details && Object.keys(row.details).length > 0
@@ -156,9 +157,9 @@ export function mapBooking(row: BookingRow, audit: AuditRow[] = []): Booking {
     },
     guestFee: row.fee_coins,
     createdAt: row.created_at,
-    listenerCheckInDelay: row.listener_checked_in_at ? minutesBetween(row.starts_at, row.listener_checked_in_at) : null,
+    listenerCheckInDelaySeconds: row.listener_checked_in_at ? secondsBetween(row.starts_at, row.listener_checked_in_at) : null,
     guestArrived: row.guest_joined_at ? true : row.settled_at ? false : null,
-    connectedMinutes: row.connected_seconds === null ? null : Math.floor(row.connected_seconds / 60),
+    connectedSeconds: row.connected_seconds,
     endReason,
     settlement: row.settled_at && row.status !== 'cancelled'
       ? {
@@ -171,8 +172,9 @@ export function mapBooking(row: BookingRow, audit: AuditRow[] = []): Booking {
           penaltyAmount: row.penalty_coins,
           penaltyDeducted: row.penalty_deducted_coins,
           dueAmount: row.penalty_due_coins,
-          paidMinutes: row.paid_minutes,
-          refundedMinutes: row.refunded_minutes,
+          // DB settles in whole minutes until BOOKING-DECISION-009 is answered.
+          paidSeconds: row.paid_minutes * 60,
+          refundedSeconds: row.refunded_minutes * 60,
         }
       : null,
     audit: audit.filter((a) => a.booking_id === row.id).map(mapAudit),

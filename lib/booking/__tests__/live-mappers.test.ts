@@ -26,11 +26,11 @@ describe('live mappers', () => {
     const b = mapBooking(base);
     expect(b.lockedRate).toMatchObject({ guestPerMinute: 10, listenerPerMinute: 5 });
     expect(b.settlement).toBeNull();
-    expect(b.listenerCheckInDelay).toBeNull();
+    expect(b.listenerCheckInDelaySeconds).toBeNull();
   });
 
-  it('maps late check-in to whole minutes', () => {
-    expect(mapBooking({ ...base, listener_checked_in_at: '2026-12-14T02:01:30.000Z' }).listenerCheckInDelay).toBe(2);
+  it('maps late check-in to seconds (decision 006)', () => {
+    expect(mapBooking({ ...base, listener_checked_in_at: '2026-12-14T02:01:30.000Z' }).listenerCheckInDelaySeconds).toBe(90);
   });
 
   it('maps a listener no-show settlement', () => {
