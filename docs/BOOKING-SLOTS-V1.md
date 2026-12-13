@@ -153,3 +153,9 @@ npm run test:db     # Local Postgres: migrations + rule tests + concurrency test
 - No migration was applied to any Supabase project. `.env`, secrets and service keys were not touched.
 - No existing RPC, table, policy or trigger is modified. This is verified by `supabase/tests/booking/run.sh` and `lib/booking/__tests__/api-contract.test.ts`.
 - The UI uses mock data in the browser's `localStorage` only.
+
+## 10. Live data source (prepared, off by default)
+
+- `NEXT_PUBLIC_BOOKING_DATA_SOURCE=supabase` selects the live loader (`lib/booking/live-source.ts`); anything else uses the mock store. Not set in any `.env` by this branch.
+- Row → UI mapping is in `lib/booking/live-mappers.ts` (coins as units), unit-tested against the migration's column list.
+- Wiring the pages' actions to `bookingApi` waits for the migrations on a staging project.
