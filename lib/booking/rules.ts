@@ -319,6 +319,8 @@ export interface SettlementInput {
   guestArrived: boolean;
   /** Actual connected service seconds (connection setup time excluded). */
   connectedSeconds: number;
+  /** Seconds the Guest joined after the Listener was ready (0/undefined = on time). */
+  guestJoinDelaySeconds?: number;
   endReason: SessionEndReason;
   /** Listener's mock balance available for a no-show penalty. */
   listenerBalance: number;
@@ -340,8 +342,10 @@ const halfUpDiv = (numerator: number, denominator: number) =>
  * BOOKING-DECISION-009: the Guest is billed ceil(connected seconds / 60) ×
  * Guest minute rate; the reserved remainder is refunded. Waiting time, buffer,
  * late unused time and disconnected time are not paid to the Listener.
- * BOOKING-DECISION-010 (WAITING_FOR_OWNER) interim: time the Guest caused to
- * go unconnected (Guest left early, Guest no-show) stays billed as before.
+ * BOOKING-DECISION-010: Guest late join, no-show or early leave → full booked
+ * fee, no refund. Listener/system/verified technical problems → billed by
+ * actual connected time. BOOKING-DECISION-012 (WAITING_FOR_OWNER) interim: if
+ * the Listener was also late, the Listener's late minutes stay refunded.
  */
 export function settleBooking(input: SettlementInput): SettlementResult {
   const duration = input.durationMinutes;
@@ -394,10 +398,10 @@ export function settleBooking(input: SettlementInput): SettlementResult {
   const serviceable = durationSeconds - lateSeconds;
   const connected = Math.max(0, Math.min(serviceable, Math.floor(input.connectedSeconds)));
 
-  // Rules 8–9 / BOOKING-DECISION-010 interim: after the Guest leaves, the rest
-  // of the serviceable window stays billed to the Guest.
-  const guestCausedSeconds = input.endReason === 'guest_left_early' ? serviceable - connected : 0;
-  const billedMinutes = Math.min(duration, Math.ceil((connected + guestCausedSeconds) / 60));
+  // Rules 8–9 / BOOKING-DECISION-010: Guest-caused loss → full booked fee
+  // (only the Listener's own late time stays refundable, decision 012 interim).
+  const guestCaused = input.endReason === 'guest_left_early' || (input.guestJoinDelaySeconds ?? 0) > 0;
+  const billedMinutes = Math.min(duration, Math.ceil((guestCaused ? serviceable : connected) / 60));
   const charge = billedMinutes * guestPaisa;
   const refund = fee - charge;
   const refundedSeconds = durationSeconds - billedMinutes * 60;

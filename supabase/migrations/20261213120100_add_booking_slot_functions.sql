@@ -23,8 +23,8 @@
   Money (BOOKING-DECISION-009): integer paisa only, no coins. The Guest is
   billed ceil(connected seconds / 60) × locked Guest minute rate; the Listener
   is paid locked Listener minute rate × connected seconds / 60, final paisa
-  rounded half-up. Guest-caused unconnected time stays billed (decision 010
-  interim). Wallet access goes through _booking_wallet_* helpers only
+  rounded half-up. Guest late join, no-show or early leave → full booked fee
+  (decision 010; Listener late time stays refundable, decision 012 interim). Wallet access goes through _booking_wallet_* helpers only
   (decision 011 interim: the wallet amount is treated as paisa).
    8–9 Guest early exit → no refund            _booking_settle
    10 extension only if next 10 min are free   booking_extend
@@ -189,7 +189,7 @@ DECLARE
   v_end timestamptz;
   v_seconds integer := 0;
   v_guest_late integer := 0;
-  v_guest_caused integer := 0;
+  v_guest_caused boolean := false;
   v_billed_min integer := 0;
   v_charge integer := 0;
   v_refund_min integer := 0;
@@ -305,22 +305,20 @@ BEGIN
       FLOOR(EXTRACT(EPOCH FROM (v_end - GREATEST(b.session_started_at, b.starts_at))))::integer));
   END IF;
 
-  -- BOOKING-DECISION-010 interim: unconnected time caused by the Guest stays billed.
+  -- BOOKING-DECISION-010: Guest late join or early leave → full booked fee
+  -- (Listener's own late time stays refundable: BOOKING-DECISION-012 interim).
   IF b.guest_joined_at IS NOT NULL THEN
     v_guest_late := GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (
       b.guest_joined_at - GREATEST(b.starts_at, b.listener_checked_in_at))))::integer);
   END IF;
-  IF v_reason = 'guest_left_early' THEN
-    v_guest_caused := v_serviceable - v_seconds;            -- Rules 8–9
-  ELSE
-    v_guest_caused := LEAST(v_serviceable - v_seconds, v_guest_late);
-  END IF;
+  v_guest_caused := v_reason = 'guest_left_early' OR v_guest_late > 0;   -- Rules 8–9
 
   IF v_party = 'guest' THEN
     v_billed_min := b.duration_minutes;                     -- BOOKING-DECISION-003: no refund
   ELSE
-    -- BOOKING-DECISION-009: Guest billed per started minute of connected time.
-    v_billed_min := LEAST(b.duration_minutes, CEIL((v_seconds + v_guest_caused) / 60.0)::integer);
+    -- BOOKING-DECISION-009: otherwise billed per started minute of connected time.
+    v_billed_min := LEAST(b.duration_minutes, CEIL(
+      (CASE WHEN v_guest_caused THEN v_serviceable ELSE v_seconds END) / 60.0)::integer);
   END IF;
   v_charge := v_billed_min * b.guest_rate_paisa;
   v_refund_min := b.duration_minutes - v_billed_min;

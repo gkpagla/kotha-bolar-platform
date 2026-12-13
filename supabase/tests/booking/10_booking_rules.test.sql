@@ -304,20 +304,20 @@ RESET ROLE;
 SELECT t.eq((SELECT billed_minutes || '/' || paid_seconds || '/' || refund_paisa || '/' || listener_earning_paisa || '/' || platform_revenue_paisa
              FROM bookings WHERE id = :'s_setup'), '9/510/10/43/47', 'decision 009: started-minute billing, per-second pay, half-up paisa');
 
--- 5c3. BOOKING-DECISION-010 interim: Guest joins 3 minutes late → that time stays billed.
+-- 5c3. BOOKING-DECISION-010: Guest joins 3 minutes late (+60 s setup) → full booked fee.
 SELECT t.login(:GF);
 SET ROLE authenticated;
 SELECT create_booking(:'slot_f', t.h(290), 10, 'audio', gen_random_uuid()) AS s_glate \gset
 RESET ROLE;
 UPDATE bookings SET listener_checked_in_at = starts_at, guest_joined_at = starts_at + interval '3 minutes',
-  session_started_at = starts_at + interval '3 minutes', status = 'running' WHERE id = :'s_glate';
+  session_started_at = starts_at + interval '4 minutes', status = 'running' WHERE id = :'s_glate';
 SELECT t.shift(:'s_glate', 290 + 70);
 SELECT t.login(:GF);
 SET ROLE authenticated;
 SELECT (settle_booking(:'s_glate')).id IS NOT NULL;
 RESET ROLE;
 SELECT t.eq((SELECT billed_minutes || '/' || paid_seconds || '/' || refund_paisa || '/' || listener_earning_paisa
-             FROM bookings WHERE id = :'s_glate'), '10/420/0/35', 'guest late join: no refund, listener paid 420 s');
+             FROM bookings WHERE id = :'s_glate'), '10/360/0/30', 'decision 010: guest late join → full fee, listener paid 360 s');
 
 -- 5d. Listener no-show → full refund + 10% penalty, partial deduction, due.
 SELECT t.make_user('aaaaaaaa-0000-0000-0000-0000000000f2', 'b', 3);

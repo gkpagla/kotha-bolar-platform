@@ -325,6 +325,18 @@ describe('settlement (mock)', () => {
     expect(r).toMatchObject({ status: 'refunded', refundAmount: 40, listenerEarning: 30, platformRevenue: 30 });
   });
 
+  it('decision 010: Guest late join → full booked fee, Listener paid connected seconds', () => {
+    const r = settleBooking({ ...base, connectedSeconds: 330, guestJoinDelaySeconds: 200 });
+    expect(r).toMatchObject({ refundAmount: 0, listenerEarning: 13.75, platformRevenue: 36.25 });
+    // Without a Guest delay the same connected time is billed by started minute (decision 009).
+    expect(settleBooking({ ...base, connectedSeconds: 330 }).refundAmount).toBe(20);
+  });
+
+  it('decision 012 interim: Listener late time stays refundable even when the Guest leaves early', () => {
+    const r = settleBooking({ ...base, listenerCheckInDelaySeconds: 120, connectedSeconds: 200, endReason: 'guest_left_early' });
+    expect(r).toMatchObject({ refundAmount: 10, listenerEarning: 8.33 });
+  });
+
   it('decision 007: Listener ending early refunds unused time with no penalty', () => {
     const r = settleBooking({ ...base, connectedSeconds: 330, endReason: 'listener_left_early' });
     // 330 s → 6 started minutes billed (৳30), refund ৳20, Listener ৳13.75.

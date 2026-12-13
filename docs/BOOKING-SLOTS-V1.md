@@ -105,7 +105,7 @@ Extra protections in the database:
 
 ## 5. Mock calculation (UI only)
 
-The mock rate card uses ৳5/min for audio and video (decision 008), with a 50% Listener share. All money is taka/paisa — there are no coins (decision 009). The Guest is billed ceil(connected seconds / 60) minutes and the rest of the reserve is refunded. The Listener is paid rate × connected seconds / 60, with the final paisa rounded half-up. Time the Guest caused to go unconnected (early exit, no-show, late join) stays billed — decision 010 interim.
+The mock rate card uses ৳5/min for audio and video (decision 008), with a 50% Listener share. All money is taka/paisa — there are no coins (decision 009). The Guest is billed ceil(connected seconds / 60) minutes and the rest of the reserve is refunded. The Listener is paid rate × connected seconds / 60, with the final paisa rounded half-up. Decision 010: if the Guest joins late, never joins or leaves early, the full booked fee is charged with no refund. If the Listener, the system or a verified technical failure caused the lost time, the Guest pays only for connected time. Decision 012 (pending): when the Listener was also late, the Listener's late minutes stay refunded for now.
 
 | Scenario | Guest pays | Refund | Listener | Platform |
 |---|---|---|---|---|
@@ -149,7 +149,7 @@ npm run test:db     # Local Postgres: migrations + rule tests + concurrency test
 4. Connect booked sessions to the WebRTC call panel through a booking-specific path. Call `booking_mark_connected` and `booking_end_session` from it. `request_call` / `finish_call` must **not** be reused, so instant-call billing and free minutes stay unchanged.
 5. Owner decisions 001–008 are approved and implemented (see `TASKS/booking-slots-v1-decisions.md`).
    BOOKING-DECISION-009 (taka/paisa, started-minute Guest billing, per-second Listener pay) is APPROVED and implemented in rules, mock and database.
-   BOOKING-DECISION-010 (Guest-caused unconnected time) and BOOKING-DECISION-011 (platform-wide coin removal: scope, conversion, instant-call taka rates) are WAITING_FOR_OWNER.
+   BOOKING-DECISION-010 is APPROVED and implemented. BOOKING-DECISION-011: platform-wide coin removal is a separate task/branch; this branch never changes the existing wallet, finish_call, top-up or balances. BOOKING-DECISION-012 is WAITING_FOR_OWNER.
    The booking migrations must not be applied before the platform wallet is in paisa (011) and staging is approved (004).
    Schedule `recover_booking_dues()` together with `process_due_bookings()`.
 6. Platform revenue has no wallet. It is recorded in `booking_ledger` rows with `user_id = NULL`.
