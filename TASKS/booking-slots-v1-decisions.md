@@ -62,4 +62,20 @@ Rule: unclear business, financial, refund, penalty, pricing, permission and acce
 - Question: How should Guest minute charging and Listener per-second payment work?
 - Owner answer: Coin system is removed from the entire platform, not only booking. All wallet, booking, billing, payout and report calculations use taka/paisa only. Guest billing uses started-minute ceiling: ceil(actual connected seconds / 60) × Admin Guest minute rate. Listener payment uses actual connected seconds: Admin Listener minute rate × connected seconds / 60. Waiting time, buffer, late unused time and disconnected time are not paid. Final fractional paisa rounds half-up. BOOKING-DECISION-004 remains pending only for staging database access/migration approval; it is unrelated to the coin decision.
 - Status: APPROVED
-- Commit SHA: pending
+- Commit SHA: e4cebb2 (approval; first version 56649dc)
+
+## BOOKING-DECISION-010 — Guest-caused unconnected time under started-minute billing
+- Question: Decision 009 bills the Guest ceil(actual connected seconds / 60) × Guest minute rate. Locked rules 8–9 say a Guest who leaves early gets no refund (10-minute booking, Guest leaves at 4 → Listener paid 4 minutes, rest to platform), and decision 003 says a Guest no-show gets no refund. A Guest who joins late also shortens connected time. When the unconnected time is caused by the Guest (Guest no-show, Guest joins late, Guest leaves early), does the Guest pay the full booked time (rules 8–9 / decision 003), or only the started minutes of connected time (decision 009)?
+- Claude recommendation: Guest pays the full booked time when the Guest caused the unconnected time (keeps rules 8–9 and decision 003). Decision 009 started-minute billing applies when the Listener, the system or a verified technical failure caused it (Listener late, Listener ended early, technical failure, connection setup/disconnects).
+- Owner answer: —
+- Status: WAITING_FOR_OWNER
+- Commit SHA: —
+- Interim (no change to existing behaviour for these cases): Guest-caused time stays charged as before; decision 009 billing is applied to all other cases.
+
+## BOOKING-DECISION-011 — Scope of platform-wide coin removal
+- Question: Decision 009 removes coins from the entire platform (wallet, billing, payout, reports). That needs changes to existing objects this booking task was told not to change: wallets.balance and transactions.amount (integer coins), coin_packages, the top-up flow, finish_call (10 coins/min, 50% share, 60 free seconds/day), payouts and admin screens, plus converting every existing user's coin balance. (a) Should this be done in this booking branch or as a separate approved task/branch? (b) What is the conversion rate from existing coins to taka for current balances, earnings and pending payouts (coin packages have different taka-per-coin prices)? (c) What are the regular instant-call rates in taka/paisa that replace 10 coins/min?
+- Claude recommendation: (a) Separate task and branch, because it rewrites existing wallet/call functions and touches live balances. (b) and (c) Owner to set explicitly; no default assumed. Booking migrations are applied only after that conversion.
+- Owner answer: —
+- Status: WAITING_FOR_OWNER
+- Commit SHA: —
+- Interim: booking schema, functions, mock and tests are converted to integer paisa now. All booking wallet access goes through two helper functions that treat the wallet amount as paisa. Booking rates have no default; the Admin must set them before the feature can be enabled. Existing wallet, call and top-up objects are not changed in this branch.
