@@ -60,6 +60,6 @@ Rule: unclear business, financial, refund, penalty, pricing, permission and acce
 
 ## BOOKING-DECISION-009 — Taka-based per-second settlement
 - Question: How should Guest minute charging and Listener per-second payment work?
-- Owner answer: Coin system is removed. All booking calculations use taka and paisa only. Guest billing uses started-minute ceiling: ceil(actual connected seconds / 60) × Admin Guest minute rate. Listener payment uses actual connected seconds: Admin Listener minute rate × connected seconds / 60. Waiting time, buffer, late unused time and disconnected time are not paid. Final fractional paisa rounds half-up.
+- Owner answer: Coin system is removed from the entire platform, not only booking. All wallet, booking, billing, payout and report calculations use taka/paisa only. Guest billing uses started-minute ceiling: ceil(actual connected seconds / 60) × Admin Guest minute rate. Listener payment uses actual connected seconds: Admin Listener minute rate × connected seconds / 60. Waiting time, buffer, late unused time and disconnected time are not paid. Final fractional paisa rounds half-up. BOOKING-DECISION-004 remains pending only for staging database access/migration approval; it is unrelated to the coin decision.
 - Status: APPROVED
 - Commit SHA: pending
