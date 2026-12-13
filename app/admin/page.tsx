@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ShieldCheck, Loader2, RefreshCw, LogOut, Check, X, Coins,
-  ArrowUpFromLine, Flag, Users, Ban,
+  ArrowUpFromLine, Flag, Users, Ban, CalendarClock,
 } from 'lucide-react';
 
 import { RequireAuth } from '@/components/tab-bar';
@@ -169,6 +169,9 @@ function AdminContent() {
             <p className="text-xs text-gray-500">পেমেন্ট, ইউজার ও রিপোর্ট</p>
           </div>
           <div className="flex gap-2">
+            <button onClick={() => router.push('/admin/bookings')} className="p-2 rounded-xl bg-orange-50 text-orange-600" aria-label="বুকিং ম্যানেজমেন্ট">
+              <CalendarClock size={18} />
+            </button>
             <button onClick={() => void loadAll()} className="p-2 rounded-xl bg-orange-50 text-orange-600" aria-label="রিফ্রেশ">
               <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
             </button>

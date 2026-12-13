@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   Coins, Wallet, History, Headphones, User, LogOut,
   RefreshCw, ShieldCheck, TrendingUp, PhoneIncoming,
-  Power, CircleDot,
+  Power, CircleDot, CalendarClock, ChevronRight,
 } from 'lucide-react';
 
 import { RequireAuth, TabBar } from '@/components/tab-bar';
@@ -266,6 +266,21 @@ function ListenerDashboard() {
           </div>
           {profile?.id && <CallPanel role="listener" userId={profile.id} />}
         </section>
+
+        <button
+          type="button"
+          onClick={() => router.push('/home/b/booking-slots')}
+          className="w-full flex items-center gap-3 bg-white rounded-2xl p-4 border border-violet-100 text-left"
+        >
+          <div className="bg-violet-50 p-3 rounded-xl text-violet-600">
+            <CalendarClock size={24} />
+          </div>
+          <div className="flex-1">
+            <h3 className="font-bold text-sm">আমার বুকিং স্লট</h3>
+            <p className="text-xs text-gray-500 mt-1">ফাঁকা সময় দিন, আগাম বুকিং ও চেক-ইন দেখুন</p>
+          </div>
+          <ChevronRight size={18} className="text-gray-400" />
+        </button>
 
         {/* Menu */}
         <section className="grid grid-cols-2 gap-3">

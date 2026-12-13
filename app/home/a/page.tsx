@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   Coins, Headphones, Wallet, History, Gift, LogOut,
   RefreshCw, Phone, User, ShieldCheck, Clock,
-  Circle, Users
+  Circle, Users, CalendarClock, ChevronRight
 } from 'lucide-react';
 
 import { RequireAuth, TabBar } from '@/components/tab-bar';
@@ -331,6 +331,21 @@ function DashboardContent() {
             </div>
           )}
         </section>
+
+        <button
+          type="button"
+          onClick={() => router.push('/home/a/booking')}
+          className="w-full flex items-center gap-3 bg-white rounded-2xl p-4 border border-orange-100 text-left"
+        >
+          <div className="bg-orange-50 p-3 rounded-xl text-orange-600">
+            <CalendarClock size={24} />
+          </div>
+          <div className="flex-1">
+            <h3 className="font-bold text-sm">আগাম সেশন বুকিং</h3>
+            <p className="text-xs text-gray-500 mt-1">পছন্দের Listener-এর সাথে নির্দিষ্ট সময় বুক করুন</p>
+          </div>
+          <ChevronRight size={18} className="text-gray-400" />
+        </button>
 
         <section className="grid grid-cols-2 gap-3">
           <div className="bg-white rounded-2xl p-4 border border-gray-100">
