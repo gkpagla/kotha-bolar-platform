@@ -22,6 +22,7 @@ import {
 } from '@/lib/booking/format';
 import { MOCK_LISTENER_ID } from '@/lib/booking/mock-data';
 import { bookingActions, useBookingStore } from '@/lib/booking/mock-store';
+import { resolveDataSource } from '@/lib/booking/live-source';
 import {
   deriveLiveStatus, feePreview, freeMinutesInSlot, isBlockingStatus, isTerminalStatus,
   LISTENER_CHECKIN_GRACE_MINUTES, nextWaitingScreenAt, rangeLength, rangeOf, SLOT_ERROR_TEXT,
@@ -39,7 +40,7 @@ function ListenerSlotsContent() {
   const store = useBookingStore();
   const { state, status, nowMinute, now } = store;
   const [tab, setTab] = useState<Tab>('slots');
-  const me = MOCK_LISTENER_ID;
+  const me = resolveDataSource() === 'supabase' ? (profile?.id ?? '') : MOCK_LISTENER_ID;
 
   const mySlots = useMemo(
     () => (state ? state.slots.filter((s) => s.listenerId === me).sort((a, b) => a.startAt.localeCompare(b.startAt)) : []),

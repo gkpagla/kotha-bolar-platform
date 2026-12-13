@@ -20,6 +20,7 @@ import {
 } from '@/lib/booking/format';
 import { MOCK_GUEST_ID } from '@/lib/booking/mock-data';
 import { bookingActions, useBookingStore } from '@/lib/booking/mock-store';
+import { resolveDataSource } from '@/lib/booking/live-source';
 import {
   canGuestCancelBooking, deriveLiveStatus, durationOptions, EXTENSION_MINUTES, feePreview,
   findAvailableStarts, fromEpochMinute, getExtensionState, isBlockingStatus, isTerminalStatus,
@@ -37,7 +38,7 @@ function GuestBookingContent() {
   const { state, status, nowMinute, now } = store;
   const [tab, setTab] = useState<Tab>('find');
   const [flash, setFlash] = useState('');
-  const me = MOCK_GUEST_ID;
+  const me = resolveDataSource() === 'supabase' ? (profile?.id ?? '') : MOCK_GUEST_ID;
 
   const myBookings = useMemo(
     () => (state ? state.bookings.filter((b) => b.guestId === me) : []),

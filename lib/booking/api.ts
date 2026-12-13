@@ -41,7 +41,7 @@ export const BOOKING_RPC_ERRORS: Record<string, string> = {
   SLOT_TAKEN: 'এই সময়টি এইমাত্র অন্য কেউ বুক করেছেন (১ মিনিট বিরতিসহ)।',
   GUEST_ALREADY_BOOKED: 'এই সময়ে আপনার আরেকটি বুকিং আছে।',
   DUPLICATE_REQUEST: 'অনুরোধটি ইতিমধ্যে জমা হয়েছে।',
-  INSUFFICIENT_BALANCE: 'পর্যাপ্ত কয়েন নেই — পুরো ফি রিজার্ভ করতে হবে।',
+  INSUFFICIENT_BALANCE: 'পর্যাপ্ত টাকা নেই — পুরো ফি রিজার্ভ করতে হবে।',
   BOOKING_NOT_FOUND: 'বুকিং পাওয়া যায়নি।',
   BOOKING_CLOSED: 'এই বুকিং আর সক্রিয় নেই।',
   CHECKIN_TOO_EARLY: 'শুরুর ৫ মিনিট আগে থেকে চেক-ইন করা যাবে।',
