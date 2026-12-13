@@ -58,10 +58,8 @@ Rule: unclear business, financial, refund, penalty, pricing, permission and acce
 - Status: APPROVED
 - Commit SHA: 2177f45 (approval)
 
-## BOOKING-DECISION-009 — Coin units for per-second settlement
-- Question: Decisions 005/006 require per-second settlement in integer paisa. The live wallet stores whole coins (integer), and coin packages have different taka-per-coin prices, so a booking cannot be converted to paisa exactly. (a) In the database, should booking money be tracked in a smaller unit (for example 1/100 coin) with the wallet credited/debited in whole coins, and if so how is the leftover fraction handled (Guest, Listener or platform)? (b) For sub-paisa remainders in per-second maths: round refund half-up, round Listener earning down, platform keeps the remainder — confirm?
-- Claude recommendation: (a) Track booking amounts in 1/100 coin; credit the Listener floor(whole coins), refund the Guest round-half-up(whole coins), platform keeps the remainder so totals always balance. (b) Yes as written.
-- Owner answer: —
-- Status: WAITING_FOR_OWNER
-- Commit SHA: —
-- Interim: mock UI (taka/paisa) implements 005/006 per-second with half-up refund and floored earning; database settlement keeps whole-minute logic until this is answered.
+## BOOKING-DECISION-009 — Taka-based per-second settlement
+- Question: How should Guest minute charging and Listener per-second payment work?
+- Owner answer: Coin system is removed. All booking calculations use taka and paisa only. Guest billing uses started-minute ceiling: ceil(actual connected seconds / 60) × Admin Guest minute rate. Listener payment uses actual connected seconds: Admin Listener minute rate × connected seconds / 60. Waiting time, buffer, late unused time and disconnected time are not paid. Final fractional paisa rounds half-up.
+- Status: APPROVED
+- Commit SHA: pending
