@@ -26,11 +26,11 @@ export type LiveLoadResult = { ok: true; state: BookingStoreState } | { ok: fals
 /** Loads everything the current user may see (RLS decides the rows). */
 export async function loadLiveBookingState(): Promise<LiveLoadResult> {
   const [settings, slots, bookings, audit, dues, listeners] = await Promise.all([
-    supabase.from('booking_settings').select('feature_enabled, audio_rate_coins, video_rate_coins, listener_share_percent, updated_at').maybeSingle(),
+    supabase.from('booking_settings').select('feature_enabled, audio_rate_paisa, video_rate_paisa, listener_share_percent, updated_at').maybeSingle(),
     supabase.from('booking_slots').select('id, listener_id, starts_at, ends_at, mode_offer, is_enabled, created_at').order('starts_at'),
     supabase.from('bookings').select('*').order('starts_at', { ascending: false }).limit(500),
     supabase.from('booking_audit_log').select('id, booking_id, actor_role, action, details, created_at').order('created_at').limit(2000),
-    supabase.from('booking_dues').select('listener_id, due_coins, total_recovered_coins'),
+    supabase.from('booking_dues').select('listener_id, due_paisa, total_recovered_paisa'),
     supabase.from('public_listener_profiles').select('id, nickname, avatar_url'),
   ]);
   const failed = [settings, slots, bookings, audit, dues, listeners].find((r) => r.error);

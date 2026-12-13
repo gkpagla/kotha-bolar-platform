@@ -17,8 +17,15 @@
    1  minimum 10 minutes                       create_booking
    2  1-minute gap                             bookings_listener_gap constraint
    3–5 fixed start/end, setup inside window    settlement uses starts_at/ends_at only
-   6  late Listener → proportional refund      _booking_settle
+   6  late Listener → unused time refunded     _booking_settle
    7  Listener paid for connected time only    _booking_settle
+
+  Money (BOOKING-DECISION-009): integer paisa only, no coins. The Guest is
+  billed ceil(connected seconds / 60) × locked Guest minute rate; the Listener
+  is paid locked Listener minute rate × connected seconds / 60, final paisa
+  rounded half-up. Guest-caused unconnected time stays billed (decision 010
+  interim). Wallet access goes through _booking_wallet_* helpers only
+  (decision 011 interim: the wallet amount is treated as paisa).
    8–9 Guest early exit → no refund            _booking_settle
    10 extension only if next 10 min are free   booking_extend
    11 Guests cannot touch others' bookings     participant checks everywhere
@@ -84,6 +91,79 @@ $$;
  * untouched, so concurrent or repeated calls can never double-refund or
  * double-pay (refund protection, together with the table constraints).
  */
+-- ---------------------------------------------------------------------------
+-- Wallet helpers (BOOKING-DECISION-009/011). Every booking wallet movement is
+-- in integer paisa and goes through these three functions, so the wallet
+-- mapping can be adjusted in one place when the platform wallet moves to taka.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public._booking_wallet_lock(p_user uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_balance integer;
+BEGIN
+  SELECT balance INTO v_balance FROM wallets WHERE user_id = p_user FOR UPDATE;
+  RETURN GREATEST(COALESCE(v_balance, 0), 0);
+END;
+$$;
+
+/** Debit; fails with INSUFFICIENT_BALANCE (rolling back the caller) when short. */
+CREATE OR REPLACE FUNCTION public._booking_wallet_debit(
+  p_user uuid, p_paisa integer, p_description text, p_count_as_spend boolean
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_txn uuid;
+BEGIN
+  IF p_paisa IS NULL OR p_paisa <= 0 THEN RETURN NULL; END IF;
+  UPDATE wallets
+    SET balance = balance - p_paisa,
+        total_spent = total_spent + CASE WHEN p_count_as_spend THEN p_paisa ELSE 0 END,
+        updated_at = now()
+    WHERE user_id = p_user AND balance >= p_paisa;
+  IF NOT FOUND THEN RAISE EXCEPTION 'INSUFFICIENT_BALANCE'; END IF;
+  INSERT INTO transactions (user_id, amount, type, description)
+    VALUES (p_user, -p_paisa, 'spend', p_description)
+    RETURNING id INTO v_txn;
+  RETURN v_txn;
+END;
+$$;
+
+/** Credit as a Guest refund ('refund') or a Listener earning ('earning'). */
+CREATE OR REPLACE FUNCTION public._booking_wallet_credit(
+  p_user uuid, p_paisa integer, p_type text, p_description text
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_txn uuid;
+BEGIN
+  IF p_paisa IS NULL OR p_paisa <= 0 THEN RETURN NULL; END IF;
+  IF p_type NOT IN ('refund', 'earning') THEN RAISE EXCEPTION 'SETTLEMENT_INVARIANT'; END IF;
+  UPDATE wallets
+    SET balance = balance + p_paisa,
+        total_spent = CASE WHEN p_type = 'refund' THEN GREATEST(0, total_spent - p_paisa) ELSE total_spent END,
+        total_earned = CASE WHEN p_type = 'earning' THEN total_earned + p_paisa ELSE total_earned END,
+        updated_at = now()
+    WHERE user_id = p_user;
+  IF NOT FOUND THEN RAISE EXCEPTION 'SETTLEMENT_INVARIANT'; END IF;
+  INSERT INTO transactions (user_id, amount, type, description)
+    VALUES (p_user, p_paisa, p_type, p_description)
+    RETURNING id INTO v_txn;
+  RETURN v_txn;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public._booking_settle(
   p_booking_id uuid,
   p_reason text,
@@ -104,10 +184,14 @@ DECLARE
   v_deducted integer := 0;
   v_due integer := 0;
   v_delay integer := 0;
+  v_duration_s integer;
   v_serviceable integer;
   v_end timestamptz;
   v_seconds integer := 0;
-  v_paid integer := 0;
+  v_guest_late integer := 0;
+  v_guest_caused integer := 0;
+  v_billed_min integer := 0;
+  v_charge integer := 0;
   v_refund_min integer := 0;
   v_refund integer := 0;
   v_earning integer := 0;
@@ -134,49 +218,41 @@ BEGIN
       RAISE EXCEPTION 'NOT_YET_SETTLEABLE';
     END IF;
 
-    v_penalty := (b.fee_coins * 10 + 50) / 100;           -- 10%, rounded half up
-    SELECT balance INTO v_balance FROM wallets WHERE user_id = b.listener_id FOR UPDATE;
-    v_deducted := LEAST(GREATEST(COALESCE(v_balance, 0), 0), v_penalty);
+    v_penalty := (b.fee_paisa * 10 + 50) / 100;           -- 10%, rounded half up
+    v_balance := _booking_wallet_lock(b.listener_id);
+    v_deducted := LEAST(v_balance, v_penalty);
     v_due := v_penalty - v_deducted;
-    v_refund := b.reserved_coins;                           -- full refund to Guest
+    v_refund := b.reserved_paisa;                           -- full refund to Guest
 
     IF v_refund > 0 THEN
-      UPDATE wallets SET balance = balance + v_refund,
-                         total_spent = GREATEST(0, total_spent - v_refund),
-                         updated_at = v_now
-        WHERE user_id = b.guest_id;
-      INSERT INTO transactions (user_id, amount, type, description)
-        VALUES (b.guest_id, v_refund, 'refund', 'আগাম বুকিং রিফান্ড: Listener উপস্থিত হননি');
-      INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
+      PERFORM _booking_wallet_credit(b.guest_id, v_refund, 'refund', 'আগাম বুকিং রিফান্ড: Listener উপস্থিত হননি');
+      INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa)
         VALUES (b.id, b.guest_id, 'refund', v_refund);
     END IF;
 
     IF v_deducted > 0 THEN
-      UPDATE wallets SET balance = balance - v_deducted, updated_at = v_now
-        WHERE user_id = b.listener_id;
-      INSERT INTO transactions (user_id, amount, type, description)
-        VALUES (b.listener_id, -v_deducted, 'spend', 'আগাম বুকিং নো-শো জরিমানা');
-      INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
+      PERFORM _booking_wallet_debit(b.listener_id, v_deducted, 'আগাম বুকিং নো-শো জরিমানা', false);
+      INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa)
         VALUES (b.id, b.listener_id, 'penalty_deducted', v_deducted);
-      INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
+      INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa)
         VALUES (b.id, NULL, 'platform_penalty', v_deducted);
     END IF;
 
-    INSERT INTO booking_dues (listener_id, due_coins, total_penalty_coins)
+    INSERT INTO booking_dues (listener_id, due_paisa, total_penalty_paisa)
       VALUES (b.listener_id, v_due, v_penalty)
       ON CONFLICT (listener_id) DO UPDATE
-        SET due_coins = booking_dues.due_coins + EXCLUDED.due_coins,
-            total_penalty_coins = booking_dues.total_penalty_coins + EXCLUDED.total_penalty_coins,
+        SET due_paisa = booking_dues.due_paisa + EXCLUDED.due_paisa,
+            total_penalty_paisa = booking_dues.total_penalty_paisa + EXCLUDED.total_penalty_paisa,
             due_since = CASE
-              WHEN booking_dues.due_coins > 0 THEN booking_dues.due_since
-              WHEN EXCLUDED.due_coins > 0 THEN v_now
+              WHEN booking_dues.due_paisa > 0 THEN booking_dues.due_since
+              WHEN EXCLUDED.due_paisa > 0 THEN v_now
               ELSE NULL END,
             updated_at = v_now;
     -- Fresh row: start recovering from earnings credited after now.
     UPDATE booking_dues SET due_since = v_now
-      WHERE listener_id = b.listener_id AND due_coins > 0 AND due_since IS NULL;
+      WHERE listener_id = b.listener_id AND due_paisa > 0 AND due_since IS NULL;
     IF v_due > 0 THEN
-      INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
+      INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa)
         VALUES (b.id, b.listener_id, 'penalty_due', v_due);
     END IF;
 
@@ -185,14 +261,15 @@ BEGIN
       no_show_party = 'listener',
       end_reason = COALESCE(end_reason, v_reason),
       connected_seconds = 0,
-      paid_minutes = 0,
+      billed_minutes = 0,
+      paid_seconds = 0,
       refunded_minutes = duration_minutes,
-      refund_coins = v_refund,
-      listener_earning_coins = 0,
-      platform_revenue_coins = 0,
-      penalty_coins = v_penalty,
-      penalty_deducted_coins = v_deducted,
-      penalty_due_coins = v_due,
+      refund_paisa = v_refund,
+      listener_earning_paisa = 0,
+      platform_revenue_paisa = 0,
+      penalty_paisa = v_penalty,
+      penalty_deducted_paisa = v_deducted,
+      penalty_due_paisa = v_due,
       settled_at = v_now
     WHERE id = b.id
     RETURNING * INTO b;
@@ -203,10 +280,11 @@ BEGIN
     RETURN b;
   END IF;
 
-  -- Listener checked in. Rule 6: late minutes are refunded proportionally.
-  v_delay := LEAST(b.duration_minutes,
-    CEIL(GREATEST(0, EXTRACT(EPOCH FROM (b.listener_checked_in_at - b.starts_at))) / 60.0)::integer);
-  v_serviceable := b.duration_minutes - v_delay;
+  -- Listener checked in. Late seconds are unused time (rule 6, decision 009).
+  v_duration_s := b.duration_minutes * 60;
+  v_delay := LEAST(v_duration_s,
+    FLOOR(GREATEST(0, EXTRACT(EPOCH FROM (b.listener_checked_in_at - b.starts_at))))::integer);
+  v_serviceable := v_duration_s - v_delay;
 
   IF b.session_started_at IS NULL THEN
     IF v_now < b.ends_at AND v_reason NOT IN ('technical_failure_verified', 'guest_left_early') THEN
@@ -215,74 +293,77 @@ BEGIN
     IF b.guest_joined_at IS NULL AND v_reason = 'time_up' THEN
       v_party := 'guest';                                   -- Rule 14: no Listener penalty
     END IF;
-    v_paid := 0;
+    v_seconds := 0;
   ELSE
-    -- Rules 3–5: end is fixed; setup time inside the window is simply not paid.
+    -- Rules 3–5: end is fixed; setup time inside the window is not connected time.
     v_end := LEAST(COALESCE(b.session_ended_at, b.ends_at), b.ends_at, v_now);
     IF v_now < b.ends_at AND b.session_ended_at IS NULL
        AND v_reason NOT IN ('technical_failure_verified') THEN
       RAISE EXCEPTION 'NOT_YET_SETTLEABLE';
     END IF;
-    v_seconds := GREATEST(0, EXTRACT(EPOCH FROM (v_end - GREATEST(b.session_started_at, b.starts_at)))::integer);
-    v_paid := LEAST(v_serviceable, v_seconds / 60);         -- Rule 7: whole connected minutes
+    v_seconds := LEAST(v_serviceable, GREATEST(0,
+      FLOOR(EXTRACT(EPOCH FROM (v_end - GREATEST(b.session_started_at, b.starts_at))))::integer));
   END IF;
 
-  v_refund_min := v_delay;                                  -- Rules 8–9: Guest exit adds nothing
+  -- BOOKING-DECISION-010 interim: unconnected time caused by the Guest stays billed.
+  IF b.guest_joined_at IS NOT NULL THEN
+    v_guest_late := GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (
+      b.guest_joined_at - GREATEST(b.starts_at, b.listener_checked_in_at))))::integer);
+  END IF;
+  IF v_reason = 'guest_left_early' THEN
+    v_guest_caused := v_serviceable - v_seconds;            -- Rules 8–9
+  ELSE
+    v_guest_caused := LEAST(v_serviceable - v_seconds, v_guest_late);
+  END IF;
+
   IF v_party = 'guest' THEN
-    v_refund_min := 0;                                      -- BOOKING-DECISION-003: no refund
+    v_billed_min := b.duration_minutes;                     -- BOOKING-DECISION-003: no refund
+  ELSE
+    -- BOOKING-DECISION-009: Guest billed per started minute of connected time.
+    v_billed_min := LEAST(b.duration_minutes, CEIL((v_seconds + v_guest_caused) / 60.0)::integer);
   END IF;
-  IF v_reason IN ('technical_failure_verified', 'listener_left_early') THEN
-    v_refund_min := b.duration_minutes - v_paid;            -- Rule 15
-  END IF;
-
-  v_refund := LEAST(b.reserved_coins, v_refund_min * b.guest_rate_coins);
-  v_earning := v_paid * b.listener_rate_coins;
-  v_platform := b.reserved_coins - v_refund - v_earning;
-  IF v_platform < 0 THEN RAISE EXCEPTION 'SETTLEMENT_INVARIANT'; END IF;
+  v_charge := v_billed_min * b.guest_rate_paisa;
+  v_refund_min := b.duration_minutes - v_billed_min;
+  v_refund := LEAST(b.reserved_paisa, b.fee_paisa - v_charge);
+  -- BOOKING-DECISION-005/009: Listener paid per connected second, final paisa half-up.
+  v_earning := LEAST(v_charge, ROUND(b.listener_rate_paisa * v_seconds / 60.0)::integer);
+  v_platform := b.reserved_paisa - v_refund - v_earning;
+  IF v_platform < 0 OR v_refund < 0 THEN RAISE EXCEPTION 'SETTLEMENT_INVARIANT'; END IF;
 
   IF v_refund > 0 THEN
-    UPDATE wallets SET balance = balance + v_refund,
-                       total_spent = GREATEST(0, total_spent - v_refund),
-                       updated_at = v_now
-      WHERE user_id = b.guest_id;
-    INSERT INTO transactions (user_id, amount, type, description)
-      VALUES (b.guest_id, v_refund, 'refund', 'আগাম বুকিং আংশিক রিফান্ড: ' || v_refund_min || ' মিনিট');
-    INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
+    PERFORM _booking_wallet_credit(b.guest_id, v_refund, 'refund',
+      'আগাম বুকিং আংশিক রিফান্ড: ' || v_refund_min || ' মিনিট');
+    INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa)
       VALUES (b.id, b.guest_id, 'refund', v_refund);
   END IF;
 
   IF v_earning > 0 THEN
     -- Rule 13: outstanding due is recovered from future booking earnings first.
-    SELECT due_coins INTO v_existing_due FROM booking_dues WHERE listener_id = b.listener_id FOR UPDATE;
+    SELECT due_paisa INTO v_existing_due FROM booking_dues WHERE listener_id = b.listener_id FOR UPDATE;
     v_recovered := LEAST(COALESCE(v_existing_due, 0), v_earning);
     v_credit := v_earning - v_recovered;
     IF v_recovered > 0 THEN
-      UPDATE booking_dues SET due_coins = due_coins - v_recovered,
-                              total_recovered_coins = total_recovered_coins + v_recovered,
-                              due_since = CASE WHEN due_coins - v_recovered > 0 THEN due_since END,
+      UPDATE booking_dues SET due_paisa = due_paisa - v_recovered,
+                              total_recovered_paisa = total_recovered_paisa + v_recovered,
+                              due_since = CASE WHEN due_paisa - v_recovered > 0 THEN due_since END,
                               updated_at = v_now
         WHERE listener_id = b.listener_id;
-      INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
+      INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa)
         VALUES (b.id, b.listener_id, 'due_recovery', v_recovered);
     END IF;
-    INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
+    INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa)
       VALUES (b.id, b.listener_id, 'listener_earning', v_earning);
     IF v_credit > 0 THEN
-      UPDATE wallets SET balance = balance + v_credit,
-                         total_earned = total_earned + v_credit,
-                         updated_at = v_now
-        WHERE user_id = b.listener_id;
-      INSERT INTO transactions (user_id, amount, type, description)
-        VALUES (b.listener_id, v_credit, 'earning', 'আগাম বুকিং আয়: ' || v_paid || ' মিনিট')
-        RETURNING id INTO v_txn;
+      v_txn := _booking_wallet_credit(b.listener_id, v_credit, 'earning',
+        'আগাম বুকিং আয়: ' || v_seconds || ' সেকেন্ড');
       -- Already net of inline recovery: never scan this earning again.
-      INSERT INTO booking_due_recoveries (listener_id, transaction_id, source, earning_coins, recovered_coins)
+      INSERT INTO booking_due_recoveries (listener_id, transaction_id, source, earning_paisa, recovered_paisa)
         VALUES (b.listener_id, v_txn, 'booking', v_credit, 0);
     END IF;
   END IF;
 
   IF v_platform > 0 THEN
-    INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
+    INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa)
       VALUES (b.id, NULL, 'platform_revenue', v_platform);
   END IF;
 
@@ -298,19 +379,20 @@ BEGIN
     end_reason = COALESCE(end_reason, v_reason),
     session_ended_at = COALESCE(session_ended_at, CASE WHEN session_started_at IS NOT NULL THEN v_end END),
     connected_seconds = v_seconds,
-    paid_minutes = v_paid,
+    billed_minutes = v_billed_min,
+    paid_seconds = v_seconds,
     refunded_minutes = v_refund_min,
-    refund_coins = v_refund,
-    listener_earning_coins = v_earning,
-    due_recovered_coins = v_recovered,
-    platform_revenue_coins = v_platform,
+    refund_paisa = v_refund,
+    listener_earning_paisa = v_earning,
+    due_recovered_paisa = v_recovered,
+    platform_revenue_paisa = v_platform,
     settled_at = v_now
   WHERE id = b.id
   RETURNING * INTO b;
 
   PERFORM _booking_audit(b.id, b.slot_id, p_actor_id, p_actor_role, 'settled',
-    jsonb_build_object('status', v_status, 'reason', v_reason, 'late_minutes', v_delay,
-                       'paid_minutes', v_paid, 'refund', v_refund, 'listener_earning', v_earning,
+    jsonb_build_object('status', v_status, 'reason', v_reason, 'late_seconds', v_delay,
+                       'billed_minutes', v_billed_min, 'paid_seconds', v_seconds, 'refund', v_refund, 'listener_earning', v_earning,
                        'due_recovered', v_recovered, 'platform', v_platform));
   RETURN b;
 END;
@@ -476,7 +558,7 @@ DECLARE
   v_existing uuid;
   v_end timestamptz;
   v_guest_rate integer;
-  v_listener_rate integer;
+  v_listener_rate numeric(12,2);
   v_fee integer;
   v_id uuid;
   v_constraint text;
@@ -514,14 +596,16 @@ BEGIN
   IF p_mode = 'video' AND s.mode_offer <> 'audio_video' THEN RAISE EXCEPTION 'MODE_UNAVAILABLE'; END IF;
 
   -- Rules 16–17: regular rate, locked on the row.
-  v_guest_rate := CASE WHEN p_mode = 'video' THEN v_settings.video_rate_coins ELSE v_settings.audio_rate_coins END;
-  v_listener_rate := (v_guest_rate * v_settings.listener_share_percent) / 100;
+  v_guest_rate := CASE WHEN p_mode = 'video' THEN v_settings.video_rate_paisa ELSE v_settings.audio_rate_paisa END;
+  IF v_guest_rate IS NULL THEN RAISE EXCEPTION 'RATE_NOT_CONFIGURED'; END IF;
+  -- Exact Listener minute rate in paisa (2 decimals); rounding happens once, at settlement.
+  v_listener_rate := (v_guest_rate * v_settings.listener_share_percent)::numeric / 100;
   v_fee := v_guest_rate * p_duration_minutes;
 
   BEGIN
     INSERT INTO bookings (
       slot_id, guest_id, listener_id, client_request_id, starts_at, ends_at, buffer_ends_at,
-      duration_minutes, mode, status, guest_rate_coins, listener_rate_coins, fee_coins, reserved_coins
+      duration_minutes, mode, status, guest_rate_paisa, listener_rate_paisa, fee_paisa, reserved_paisa
     ) VALUES (
       s.id, v_user, s.listener_id, p_client_request_id, p_starts_at, v_end, v_end + interval '1 minute',
       p_duration_minutes, p_mode, 'confirmed', v_guest_rate, v_listener_rate, v_fee, v_fee
@@ -538,14 +622,8 @@ BEGIN
   END;
 
   -- Full fee reservation. Fails (and rolls everything back) when balance is short.
-  UPDATE wallets
-    SET balance = balance - v_fee, total_spent = total_spent + v_fee, updated_at = now()
-    WHERE user_id = v_user AND balance >= v_fee;
-  IF NOT FOUND THEN RAISE EXCEPTION 'INSUFFICIENT_BALANCE'; END IF;
-
-  INSERT INTO transactions (user_id, amount, type, description)
-    VALUES (v_user, -v_fee, 'spend', 'আগাম বুকিং রিজার্ভ: ' || p_duration_minutes || ' মিনিট');
-  INSERT INTO booking_ledger (booking_id, user_id, kind, coins) VALUES (v_id, v_user, 'reserve', v_fee);
+  PERFORM _booking_wallet_debit(v_user, v_fee, 'আগাম বুকিং রিজার্ভ: ' || p_duration_minutes || ' মিনিট', true);
+  INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa) VALUES (v_id, v_user, 'reserve', v_fee);
   PERFORM _booking_audit(v_id, s.id, v_user, 'guest', 'booking_confirmed',
     jsonb_build_object('starts_at', p_starts_at, 'ends_at', v_end, 'mode', p_mode,
                        'guest_rate', v_guest_rate, 'listener_rate', v_listener_rate, 'fee', v_fee));
@@ -707,25 +785,21 @@ BEGIN
     RAISE EXCEPTION 'EXTENSION_OUTSIDE_AVAILABILITY';
   END IF;
 
-  v_cost := b.guest_rate_coins * 10;                       -- locked rate
+  v_cost := b.guest_rate_paisa * 10;                       -- locked rate
   BEGIN
     UPDATE bookings SET
       ends_at = v_new_end,
       duration_minutes = duration_minutes + 10,
-      fee_coins = fee_coins + v_cost,
-      reserved_coins = reserved_coins + v_cost
+      fee_paisa = fee_paisa + v_cost,
+      reserved_paisa = reserved_paisa + v_cost
     WHERE id = b.id
     RETURNING * INTO b;
   EXCEPTION WHEN exclusion_violation THEN
     RAISE EXCEPTION 'EXTENSION_NEXT_BOOKED';
   END;
 
-  UPDATE wallets SET balance = balance - v_cost, total_spent = total_spent + v_cost, updated_at = now()
-    WHERE user_id = v_user AND balance >= v_cost;
-  IF NOT FOUND THEN RAISE EXCEPTION 'INSUFFICIENT_BALANCE'; END IF;
-  INSERT INTO transactions (user_id, amount, type, description)
-    VALUES (v_user, -v_cost, 'spend', 'আগাম বুকিং: ১০ মিনিট বাড়ানো');
-  INSERT INTO booking_ledger (booking_id, user_id, kind, coins) VALUES (b.id, v_user, 'extension_reserve', v_cost);
+  PERFORM _booking_wallet_debit(v_user, v_cost, 'আগাম বুকিং: ১০ মিনিট বাড়ানো', true);
+  INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa) VALUES (b.id, v_user, 'extension_reserve', v_cost);
   PERFORM _booking_audit(b.id, b.slot_id, v_user, 'guest', 'extended',
     jsonb_build_object('new_ends_at', v_new_end, 'cost', v_cost));
   RETURN b;
@@ -814,25 +888,23 @@ BEGIN
     FROM transactions t
     JOIN booking_dues d ON d.listener_id = t.user_id
     WHERE t.type = 'earning' AND t.amount > 0
-      AND d.due_coins > 0 AND d.due_since IS NOT NULL AND t.created_at >= d.due_since
+      AND d.due_paisa > 0 AND d.due_since IS NOT NULL AND t.created_at >= d.due_since
       AND NOT EXISTS (SELECT 1 FROM booking_due_recoveries x WHERE x.transaction_id = t.id)
     ORDER BY t.created_at, t.id
     LIMIT GREATEST(1, LEAST(COALESCE(p_limit, 500), 5000))
     FOR UPDATE OF t SKIP LOCKED
   LOOP
-    SELECT due_coins INTO v_due FROM booking_dues WHERE listener_id = r.user_id FOR UPDATE;
-    SELECT balance INTO v_balance FROM wallets WHERE user_id = r.user_id FOR UPDATE;
-    v_take := GREATEST(0, LEAST(COALESCE(v_due, 0), r.amount, COALESCE(v_balance, 0)));
-    INSERT INTO booking_due_recoveries (listener_id, transaction_id, source, earning_coins, recovered_coins)
+    SELECT due_paisa INTO v_due FROM booking_dues WHERE listener_id = r.user_id FOR UPDATE;
+    v_balance := _booking_wallet_lock(r.user_id);
+    v_take := GREATEST(0, LEAST(COALESCE(v_due, 0), r.amount, v_balance));
+    INSERT INTO booking_due_recoveries (listener_id, transaction_id, source, earning_paisa, recovered_paisa)
       VALUES (r.user_id, r.id, 'instant_call', r.amount, v_take)
       ON CONFLICT (transaction_id) DO NOTHING;
     IF NOT FOUND OR v_take = 0 THEN CONTINUE; END IF;
-    UPDATE wallets SET balance = balance - v_take, updated_at = v_now WHERE user_id = r.user_id;
-    INSERT INTO transactions (user_id, amount, type, description)
-      VALUES (r.user_id, -v_take, 'spend', 'আগাম বুকিং বকেয়া জরিমানা আদায়');
-    UPDATE booking_dues SET due_coins = due_coins - v_take,
-                            total_recovered_coins = total_recovered_coins + v_take,
-                            due_since = CASE WHEN due_coins - v_take > 0 THEN due_since END,
+    PERFORM _booking_wallet_debit(r.user_id, v_take, 'আগাম বুকিং বকেয়া জরিমানা আদায়', false);
+    UPDATE booking_dues SET due_paisa = due_paisa - v_take,
+                            total_recovered_paisa = total_recovered_paisa + v_take,
+                            due_since = CASE WHEN due_paisa - v_take > 0 THEN due_since END,
                             updated_at = v_now
       WHERE listener_id = r.user_id;
     PERFORM _booking_audit(NULL, NULL, NULL, 'system', 'due_recovered',
@@ -849,8 +921,8 @@ $$;
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.admin_update_booking_settings(
   p_feature_enabled boolean,
-  p_audio_rate_coins integer,
-  p_video_rate_coins integer,
+  p_audio_rate_paisa integer,
+  p_video_rate_paisa integer,
   p_listener_share_percent integer
 )
 RETURNS public.booking_settings
@@ -867,13 +939,17 @@ BEGIN
   SELECT * INTO v_old FROM booking_settings WHERE id FOR UPDATE;
   UPDATE booking_settings SET
     feature_enabled = COALESCE(p_feature_enabled, feature_enabled),
-    audio_rate_coins = COALESCE(p_audio_rate_coins, audio_rate_coins),
-    video_rate_coins = COALESCE(p_video_rate_coins, video_rate_coins),
+    audio_rate_paisa = COALESCE(p_audio_rate_paisa, audio_rate_paisa),
+    video_rate_paisa = COALESCE(p_video_rate_paisa, video_rate_paisa),
     listener_share_percent = COALESCE(p_listener_share_percent, listener_share_percent),
     updated_by = v_user,
     updated_at = now()
   WHERE id
   RETURNING * INTO v_new;
+  -- BOOKING-DECISION-011 interim: no default taka rate; both rates must be set before enabling.
+  IF v_new.feature_enabled AND (v_new.audio_rate_paisa IS NULL OR v_new.video_rate_paisa IS NULL) THEN
+    RAISE EXCEPTION 'RATE_NOT_CONFIGURED';
+  END IF;
   PERFORM _booking_audit(NULL, NULL, v_user, 'admin', 'settings_updated',
     jsonb_build_object('from', to_jsonb(v_old), 'to', to_jsonb(v_new)));
   RETURN v_new;
@@ -903,22 +979,17 @@ BEGIN
   IF b.settled_at IS NOT NULL OR b.status NOT IN ('pending', 'confirmed', 'waiting') OR b.session_started_at IS NOT NULL THEN
     RAISE EXCEPTION 'BOOKING_NOT_CANCELLABLE';
   END IF;
-  IF b.reserved_coins > 0 THEN
-    UPDATE wallets SET balance = balance + b.reserved_coins,
-                       total_spent = GREATEST(0, total_spent - b.reserved_coins),
-                       updated_at = now()
-      WHERE user_id = b.guest_id;
-    INSERT INTO transactions (user_id, amount, type, description)
-      VALUES (b.guest_id, b.reserved_coins, 'refund', 'আগাম বুকিং বাতিল (অ্যাডমিন)');
-    INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
-      VALUES (b.id, b.guest_id, 'refund', b.reserved_coins);
+  IF b.reserved_paisa > 0 THEN
+    PERFORM _booking_wallet_credit(b.guest_id, b.reserved_paisa, 'refund', 'আগাম বুকিং বাতিল (অ্যাডমিন)');
+    INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa)
+      VALUES (b.id, b.guest_id, 'refund', b.reserved_paisa);
   END IF;
   UPDATE bookings SET status = 'cancelled', end_reason = 'admin_cancelled',
-                      refund_coins = reserved_coins, refunded_minutes = duration_minutes,
+                      refund_paisa = reserved_paisa, refunded_minutes = duration_minutes,
                       settled_at = now()
     WHERE id = b.id RETURNING * INTO b;
   PERFORM _booking_audit(b.id, b.slot_id, v_user, 'admin', 'admin_cancelled',
-    jsonb_build_object('refund', b.refund_coins, 'note', p_note));
+    jsonb_build_object('refund', b.refund_paisa, 'note', p_note));
   RETURN b;
 END;
 $$;
@@ -949,25 +1020,22 @@ BEGIN
      OR b.end_reason = 'technical_failure_verified' THEN
     RAISE EXCEPTION 'TECHNICAL_REFUND_NOT_ALLOWED';
   END IF;
-  v_target := (b.duration_minutes - b.paid_minutes) * b.guest_rate_coins;
-  v_extra := LEAST(v_target - b.refund_coins, b.platform_revenue_coins);
+  -- Decision 009: once verified, only the started minutes of connected time stay billed.
+  v_target := (b.duration_minutes - CEIL(b.paid_seconds / 60.0)::integer) * b.guest_rate_paisa;
+  v_extra := LEAST(v_target - b.refund_paisa, b.platform_revenue_paisa);
   IF v_extra <= 0 THEN RAISE EXCEPTION 'NOTHING_TO_REFUND'; END IF;
 
-  UPDATE wallets SET balance = balance + v_extra,
-                     total_spent = GREATEST(0, total_spent - v_extra),
-                     updated_at = now()
-    WHERE user_id = b.guest_id;
-  INSERT INTO transactions (user_id, amount, type, description)
-    VALUES (b.guest_id, v_extra, 'refund', 'আগাম বুকিং: কারিগরি ত্রুটির রিফান্ড');
-  INSERT INTO booking_ledger (booking_id, user_id, kind, coins)
+  PERFORM _booking_wallet_credit(b.guest_id, v_extra, 'refund', 'আগাম বুকিং: কারিগরি ত্রুটির রিফান্ড');
+  INSERT INTO booking_ledger (booking_id, user_id, kind, amount_paisa)
     VALUES (b.id, b.guest_id, 'technical_refund', v_extra);
   UPDATE bookings SET
     status = 'refunded',
     no_show_party = NULL,
     end_reason = 'technical_failure_verified',
-    refund_coins = refund_coins + v_extra,
-    refunded_minutes = duration_minutes - paid_minutes,
-    platform_revenue_coins = platform_revenue_coins - v_extra
+    refund_paisa = refund_paisa + v_extra,
+    billed_minutes = CEIL(paid_seconds / 60.0)::integer,
+    refunded_minutes = duration_minutes - CEIL(paid_seconds / 60.0)::integer,
+    platform_revenue_paisa = platform_revenue_paisa - v_extra
   WHERE id = b.id RETURNING * INTO b;
   PERFORM _booking_audit(b.id, b.slot_id, v_user, 'admin', 'technical_refund',
     jsonb_build_object('refund', v_extra, 'note', p_note));
@@ -975,7 +1043,7 @@ BEGIN
 END;
 $$;
 
-/** Admin report: counts and coin totals per status in a time window. */
+/** Admin report: counts and paisa totals per status in a time window. */
 CREATE OR REPLACE FUNCTION public.admin_booking_report(
   p_from timestamptz DEFAULT now() - interval '30 days',
   p_to timestamptz DEFAULT now() + interval '30 days'
@@ -1002,18 +1070,18 @@ BEGIN
     'totals', (
       SELECT jsonb_build_object(
         'bookings', count(*),
-        'guest_fee', COALESCE(sum(fee_coins), 0),
-        'refund', COALESCE(sum(refund_coins), 0),
-        'listener_earning', COALESCE(sum(listener_earning_coins), 0),
-        'platform_revenue', COALESCE(sum(platform_revenue_coins), 0),
-        'penalty', COALESCE(sum(penalty_coins), 0),
-        'penalty_due_created', COALESCE(sum(penalty_due_coins), 0),
+        'guest_fee', COALESCE(sum(fee_paisa), 0),
+        'refund', COALESCE(sum(refund_paisa), 0),
+        'listener_earning', COALESCE(sum(listener_earning_paisa), 0),
+        'platform_revenue', COALESCE(sum(platform_revenue_paisa), 0),
+        'penalty', COALESCE(sum(penalty_paisa), 0),
+        'penalty_due_created', COALESCE(sum(penalty_due_paisa), 0),
         'connected_seconds', COALESCE(sum(connected_seconds), 0)
       ) FROM bookings WHERE starts_at >= p_from AND starts_at < p_to
     ),
-    'outstanding_due', (SELECT COALESCE(sum(due_coins), 0) FROM booking_dues),
+    'outstanding_due', (SELECT COALESCE(sum(due_paisa), 0) FROM booking_dues),
     'due_recovered_from_instant_calls', (
-      SELECT COALESCE(sum(recovered_coins), 0) FROM booking_due_recoveries
+      SELECT COALESCE(sum(recovered_paisa), 0) FROM booking_due_recoveries
       WHERE source = 'instant_call' AND created_at >= p_from AND created_at < p_to
     ),
     -- BOOKING-DECISION-007: Listener early endings, flagged when repeated.
@@ -1061,6 +1129,9 @@ REVOKE ALL ON FUNCTION public._booking_audit(uuid, uuid, uuid, text, text, jsonb
 REVOKE ALL ON FUNCTION public._booking_participant_role(public.bookings, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._booking_is_system() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._booking_settle(uuid, text, uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._booking_wallet_lock(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._booking_wallet_debit(uuid, integer, text, boolean) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._booking_wallet_credit(uuid, integer, text, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._bookings_set_buffer() FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON FUNCTION public.create_booking_slot(timestamptz, timestamptz, text) FROM PUBLIC, anon;

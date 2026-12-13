@@ -58,6 +58,7 @@ export const BOOKING_RPC_ERRORS: Record<string, string> = {
   TECHNICAL_REFUND_NOT_ALLOWED: 'এই বুকিংয়ে কারিগরি রিফান্ড প্রযোজ্য নয়।',
   NOTHING_TO_REFUND: 'ফেরত দেওয়ার মতো অব্যবহৃত সময় নেই।',
   ADMIN_ONLY: 'শুধু অ্যাডমিন এটি করতে পারেন।',
+  RATE_NOT_CONFIGURED: 'আগাম বুকিংয়ের টাকা-রেট এখনো সেট করা হয়নি।',
   REVIEW_NOTE_REQUIRED: 'যাচাই-পর্যালোচনার নোট (কমপক্ষে ৫ অক্ষর) লিখুন।',
   SETTLEMENT_INVARIANT: 'হিসাব মেলেনি — অ্যাডমিনকে জানান।',
 };
@@ -101,10 +102,11 @@ export const bookingApi = {
       p_listener_id: listenerId, ...(from ? { p_from: from } : {}), ...(to ? { p_to: to } : {}),
     }),
   admin: {
-    updateSettings: (p: { featureEnabled?: boolean; audioRate?: number; videoRate?: number; listenerShare?: number }) =>
+    /** Rates are integer paisa per minute (BOOKING-DECISION-009). */
+    updateSettings: (p: { featureEnabled?: boolean; audioRatePaisa?: number; videoRatePaisa?: number; listenerShare?: number }) =>
       call<unknown>('admin_update_booking_settings', {
-        p_feature_enabled: p.featureEnabled ?? null, p_audio_rate_coins: p.audioRate ?? null,
-        p_video_rate_coins: p.videoRate ?? null, p_listener_share_percent: p.listenerShare ?? null,
+        p_feature_enabled: p.featureEnabled ?? null, p_audio_rate_paisa: p.audioRatePaisa ?? null,
+        p_video_rate_paisa: p.videoRatePaisa ?? null, p_listener_share_percent: p.listenerShare ?? null,
       }),
     /** BOOKING-DECISION-001: a verified-review note is required. */
     cancel: (bookingId: string, reviewNote: string) =>

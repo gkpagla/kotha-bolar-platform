@@ -82,8 +82,8 @@ Every page has loading (skeleton), empty, error (with retry) and feature-off sta
 | 1 | Minimum 10 minutes | `isValidDuration`, `validateBookingRequest` | `CHECK duration_minutes >= 10`, `BOOKING_TOO_SHORT` |
 | 2 | 1-minute gap | `violatesBookingGap`, `findAvailableStarts` | Exclusion constraint `bookings_listener_gap` on `[starts_at, ends_at + 1 min)` |
 | 3–5 | Fixed start/end; setup time inside the window; end never moves | `settleBooking` caps connected time | `_booking_settle` uses only `starts_at`/`ends_at` |
-| 6 | Late Listener → proportional Guest refund (decision 006: actual late seconds, not rounded up) | `settleBooking` (per second, integer paisa, refund half-up) | `_booking_settle` (whole late minutes until BOOKING-DECISION-009) |
-| 7 | Listener paid only for connected time (decision 005: actual connected seconds) | `settleBooking` (per second, integer paisa, earning floored) | whole connected minutes × locked listener rate until BOOKING-DECISION-009 |
+| 6 | Late Listener → unused time refunded (decisions 006 + 009: Guest billed ceil(connected seconds / 60) minutes, refund never rounded up) | `settleBooking` | `_booking_settle` (`billed_minutes`, `refunded_minutes`) |
+| 7 | Listener paid only for connected time (decisions 005 + 009: Listener rate × connected seconds / 60, final paisa half-up) | `settleBooking` | `_booking_settle` (`paid_seconds`, `listener_rate_paisa` numeric) |
 | 8–9 | Guest early exit → no refund (10 min, exits at 4 → Listener paid 4, rest platform) | `settleBooking` | `booking_end_session` → `guest_left_early` |
 | 10 | Extension only if the next 10 minutes are free | `getExtensionState` | `booking_extend` (availability check + exclusion constraint) |
 | 11 | Guest cannot touch another Guest's booking | `canGuestModifyBooking` | RLS + participant checks in every function |
@@ -91,8 +91,8 @@ Every page has loading (skeleton), empty, error (with retry) and feature-off sta
 | 13 | Listener no-show at +5 min: full refund, 10% penalty (half-up, decision 008), deduct available balance, rest becomes due, recovered from ALL future earnings (decision 002) | `settleBooking`, `recoverDueFromEarning` | `_booking_settle`, `booking_dues`, `process_due_bookings`, `recover_booking_dues` (instant-call earnings, `booking_due_recoveries`; `finish_call` unchanged) |
 | 14 | Guest absent, Listener ready → no penalty, no Guest refund, no Listener pay (decision 003) | `settleBooking` | `no_show_party = 'guest'`, refund 0 even if the Listener was late |
 | 15 | Verified technical failure → refund unused time only | `settleBooking` | `admin_apply_booking_technical_refund` (once) |
-| 16 | Regular Admin audio/video rate (decision 008: shared rate today) | `lockRate` | `booking_settings` (defaults 10 coins/min, 50% share = existing instant rate) |
-| 17 | Confirmed rate stays locked | `lockRate` stored on the booking | `guest_rate_coins` / `listener_rate_coins` on the row |
+| 16 | Regular Admin audio/video rate in paisa (decisions 008, 009) | `lockRate` | `booking_settings.audio_rate_paisa` / `video_rate_paisa`: no default (decision 011 interim); enabling without rates raises `RATE_NOT_CONFIGURED` |
+| 17 | Confirmed rate stays locked | `lockRate` stored on the booking | `guest_rate_paisa` / `listener_rate_paisa` on the row |
 | 18 | Instant calls unchanged | — | No existing function or table altered (verified by test) |
 | D-001 | Guest cannot cancel a confirmed booking; Admin cancels only after verified review, full refund | `canGuestCancelBooking`, mock `adminCancelBooking` (note required) | `admin_cancel_booking` raises `REVIEW_NOTE_REQUIRED` without a note |
 | D-007 | Listener ends early: no automatic penalty, paid for connected time, unused time refunded, repeated cases tracked | `settleBooking`, Admin report card | `admin_booking_report.listener_early_end` (count + `repeated`) |
@@ -105,7 +105,7 @@ Extra protections in the database:
 
 ## 5. Mock calculation (UI only)
 
-The mock rate card uses ৳5/min for audio and video (decision 008), with a 50% Listener share. Settlement is per second in integer paisa (decisions 005/006): refund rounds half-up, Listener earning rounds down, platform keeps the remainder.
+The mock rate card uses ৳5/min for audio and video (decision 008), with a 50% Listener share. All money is taka/paisa — there are no coins (decision 009). The Guest is billed ceil(connected seconds / 60) minutes and the rest of the reserve is refunded. The Listener is paid rate × connected seconds / 60, with the final paisa rounded half-up. Time the Guest caused to go unconnected (early exit, no-show, late join) stays billed — decision 010 interim.
 
 | Scenario | Guest pays | Refund | Listener | Platform |
 |---|---|---|---|---|
@@ -113,12 +113,13 @@ The mock rate card uses ৳5/min for audio and video (decision 008), with a 50% 
 | Listener 2 min late | ৳50 | ৳10 | ৳20 (8 min) | ৳20 |
 | Guest exits after 4 min | ৳50 | ৳0 | ৳10 (4 min) | ৳40 |
 | Listener no-show, balance ৳3 | ৳50 | ৳50 | ৳0, penalty ৳5 (৳3 deducted, ৳2 due) | ৳5 penalty |
-| Listener 90 s late | ৳50 | ৳7.50 | ৳21.25 (8 min 30 s) | ৳21.25 |
-| Listener ends early after 5 min 30 s | ৳50 | ৳22.50 | ৳13.75 | ৳13.75 |
+| Listener 90 s late (9 started minutes billed) | ৳50 | ৳5 | ৳21.25 (8 min 30 s) | ৳23.75 |
+| Connection setup 60 s (540 s connected) | ৳50 | ৳5 | ৳22.50 | ৳22.50 |
+| Listener ends early after 5 min 30 s (6 billed) | ৳50 | ৳20 | ৳13.75 | ৳16.25 |
 | Guest no-show (Listener ready) | ৳50 | ৳0 | ৳0 | ৳50 |
 | Technical failure, 20 min, 12 connected | ৳100 | ৳40 | ৳30 | ৳30 |
 
-The mock is **not** connected to the live wallet. The database functions use the real coin units: 10 coins/min and 5 coins/min for the Listener.
+The mock is **not** connected to the live wallet. The database stores every amount as integer paisa (`*_paisa` columns). Every wallet movement goes through `_booking_wallet_lock`, `_booking_wallet_debit` and `_booking_wallet_credit`, which treat the wallet amount as paisa. Converting the platform wallet itself from coins is BOOKING-DECISION-011.
 
 ## 6. Database functions (in the new migrations)
 
@@ -138,7 +139,7 @@ npm test            # Vitest: rules, fee preview, settlement, RPC contract
 npm run test:db     # Local Postgres: migrations + rule tests + concurrency tests
 ```
 
-`npm run test:db` builds a throwaway local database (`opurnota_booking_test`) on a minimal Supabase stub. It applies **all** migrations and proves that every pre-existing function, column, policy, constraint and trigger is byte-for-byte unchanged. It also re-applies the booking migrations to check idempotency, then runs 97 rule assertions and 21 concurrency checks (including parallel due recovery). The concurrency checks run 20 parallel guests on one slot, duplicate submits, overspend races and parallel settlement. Never point it at a real project.
+`npm run test:db` builds a throwaway local database (`opurnota_booking_test`) on a minimal Supabase stub. It applies **all** migrations and proves that every pre-existing function, column, policy, constraint and trigger is byte-for-byte unchanged. It also re-applies the booking migrations to check idempotency, then runs 101 rule assertions and 21 concurrency checks (including parallel due recovery). The concurrency checks run 20 parallel guests on one slot, duplicate submits, overspend races and parallel settlement. Never point it at a real project.
 
 ## 8. Backend work still pending
 
@@ -147,7 +148,9 @@ npm run test:db     # Local Postgres: migrations + rule tests + concurrency test
 3. Wire the pages to `lib/booking/api.ts` and Supabase realtime instead of the mock store. Add a role check on each page.
 4. Connect booked sessions to the WebRTC call panel through a booking-specific path. Call `booking_mark_connected` and `booking_end_session` from it. `request_call` / `finish_call` must **not** be reused, so instant-call billing and free minutes stay unchanged.
 5. Owner decisions 001–008 are approved and implemented (see `TASKS/booking-slots-v1-decisions.md`).
-   BOOKING-DECISION-009 (coin units for per-second DB settlement) is WAITING_FOR_OWNER; the database keeps whole-minute settlement until it is answered.
+   BOOKING-DECISION-009 (taka/paisa, started-minute Guest billing, per-second Listener pay) is APPROVED and implemented in rules, mock and database.
+   BOOKING-DECISION-010 (Guest-caused unconnected time) and BOOKING-DECISION-011 (platform-wide coin removal: scope, conversion, instant-call taka rates) are WAITING_FOR_OWNER.
+   The booking migrations must not be applied before the platform wallet is in paisa (011) and staging is approved (004).
    Schedule `recover_booking_dues()` together with `process_due_bookings()`.
 6. Platform revenue has no wallet. It is recorded in `booking_ledger` rows with `user_id = NULL`.
 7. Push notifications for booking reminders and check-in.
@@ -161,5 +164,5 @@ npm run test:db     # Local Postgres: migrations + rule tests + concurrency test
 ## 10. Live data source (prepared, off by default)
 
 - `NEXT_PUBLIC_BOOKING_DATA_SOURCE=supabase` selects the live loader (`lib/booking/live-source.ts`); anything else uses the mock store. Not set in any `.env` by this branch.
-- Row → UI mapping is in `lib/booking/live-mappers.ts` (coins as units), unit-tested against the migration's column list.
+- Row → UI mapping is in `lib/booking/live-mappers.ts` (paisa → taka), unit-tested against the migration's column list.
 - Wiring the pages' actions to `bookingApi` waits for the migrations on a staging project.

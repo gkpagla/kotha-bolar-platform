@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import {
-  AlarmClock, CalendarDays, CheckCircle2, Coins, Hourglass, Loader2, Pencil, Plus,
+  AlarmClock, CalendarDays, CheckCircle2, Banknote, Hourglass, Loader2, Pencil, Plus,
   Scale, Trash2, UserCheck, UserX, Wallet,
 } from 'lucide-react';
 
@@ -87,7 +87,7 @@ function ListenerSlotsContent() {
             <section className="grid grid-cols-2 gap-3" aria-label="সারসংক্ষেপ">
               <StatTile icon={<AlarmClock size={18} />} label="মোট ফাঁকা সময়" value={formatMinutes(totalFree)} />
               <StatTile icon={<CalendarDays size={18} />} label="আসন্ন বুকিং" value={`${toBnDigits(active.length)}টি`} />
-              <StatTile icon={<Coins size={18} />} label="প্রত্যাশিত আয়" value={formatTaka(expectedIncome)} />
+              <StatTile icon={<Banknote size={18} />} label="প্রত্যাশিত আয়" value={formatTaka(expectedIncome)} />
               <StatTile icon={<Scale size={18} />} label="বকেয়া জরিমানা" value={formatTaka(ledger?.dueAmount ?? 0)} tone={ledger && ledger.dueAmount > 0 ? 'red' : undefined} />
             </section>
 

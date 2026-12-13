@@ -107,7 +107,8 @@ SELECT t.make_user('11111111-0000-0000-0000-000000000003', 'a', 50);   -- G3 (po
 -- 1. Feature flag + admin settings
 -- ---------------------------------------------------------------------------
 SELECT t.eq((SELECT feature_enabled FROM booking_settings), false, 'feature is OFF by default');
-SELECT t.eq((SELECT audio_rate_coins FROM booking_settings), 10, 'audio rate mirrors regular 10 coins/min');
+-- Decision 009/011: money is integer paisa; no default rate exists.
+SELECT t.ok((SELECT audio_rate_paisa IS NULL AND video_rate_paisa IS NULL FROM booking_settings), 'no default booking rate (decision 011 interim)');
 
 SELECT t.login(:L1);
 SET ROLE authenticated;
@@ -117,7 +118,9 @@ RESET ROLE;
 
 SELECT t.login(:ADMIN);
 SET ROLE authenticated;
-SELECT t.eq((SELECT feature_enabled FROM admin_update_booking_settings(true, NULL, NULL, NULL)), true, 'admin turns feature ON');
+SELECT t.throws($$SELECT admin_update_booking_settings(true, NULL, NULL, NULL)$$, 'RATE_NOT_CONFIGURED', 'feature cannot be enabled without taka rates');
+-- Test rates: 10 paisa/min audio and video, 50% Listener share (5.00 paisa/min).
+SELECT t.eq((SELECT feature_enabled FROM admin_update_booking_settings(true, 10, 10, 50)), true, 'admin sets paisa rates and turns feature ON');
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
@@ -151,11 +154,11 @@ RESET ROLE;
 SELECT t.login(:G1);
 SET ROLE authenticated;
 SELECT create_booking(:'slot_l1', t.h(0), 10, 'audio', '00000000-0000-0000-0000-0000000000a1') AS b1 \gset
-SELECT t.eq(t.bal(:G1), 900, 'full fee (10 × 10 coins) reserved from Guest wallet');
+SELECT t.eq(t.bal(:G1), 900, 'full fee (10 min × 10 paisa) reserved from Guest wallet');
 SELECT t.eq((SELECT create_booking(:'slot_l1', t.h(0), 10, 'audio', '00000000-0000-0000-0000-0000000000a1')), :'b1'::uuid, 'duplicate submit returns same booking');
 SELECT t.eq(t.bal(:G1), 900, 'duplicate submit does not charge twice');
 SELECT t.eq((SELECT count(*)::int FROM transactions WHERE user_id = auth.uid() AND type = 'spend'), 1, 'one spend transaction');
-SELECT t.eq((SELECT guest_rate_coins || '/' || listener_rate_coins FROM bookings WHERE id = :'b1'), '10/5', 'rate locked: guest 10, listener 5');
+SELECT t.eq((SELECT guest_rate_paisa || '/' || listener_rate_paisa FROM bookings WHERE id = :'b1'), '10/5.00', 'rate locked: guest 10, listener 5.00 paisa/min');
 SELECT t.throws($$SELECT create_booking('$$ || :'slot_l1' || $$', t.h(20), 5, 'audio', gen_random_uuid())$$, 'BOOKING_TOO_SHORT', 'booking < 10 minutes rejected');
 SELECT t.throws($$SELECT create_booking('$$ || :'slot_l2' || $$', t.h(20), 10, 'video', gen_random_uuid())$$, 'MODE_UNAVAILABLE', 'video on audio-only slot rejected');
 SELECT t.throws($$SELECT create_booking('$$ || :'slot_l1' || $$', t.h(115), 10, 'audio', gen_random_uuid())$$, 'OUTSIDE_SLOT', 'booking beyond slot end rejected');
@@ -168,7 +171,7 @@ SELECT t.throws($$SELECT create_booking('$$ || :'slot_l1' || $$', t.h(10), 10, '
 SELECT t.throws($$SELECT create_booking('$$ || :'slot_l1' || $$', t.h(5), 10, 'audio', gen_random_uuid())$$, 'SLOT_TAKEN', 'overlapping booking rejected');
 SELECT create_booking(:'slot_l1', t.h(11), 10, 'video', gen_random_uuid()) AS b2 \gset
 SELECT t.ok(:'b2' IS NOT NULL, '8:11 start accepted after 8:00–8:10 (1-minute gap)');
-SELECT t.eq(t.bal(:G2), 900, 'video uses regular video rate (10 coins/min)');
+SELECT t.eq(t.bal(:G2), 900, 'video uses regular video rate (10 paisa/min)');
 -- RLS
 SELECT t.eq((SELECT count(*)::int FROM bookings WHERE id = :'b1'), 0, 'RLS: guest cannot see another guest booking');
 SELECT t.eq((SELECT count(*)::int FROM get_listener_booked_ranges(:L1)), 2, 'guest sees booked ranges without identities');
@@ -204,20 +207,20 @@ RESET ROLE;
 -- ---------------------------------------------------------------------------
 SELECT t.login(:ADMIN);
 SET ROLE authenticated;
-SELECT audio_rate_coins FROM admin_update_booking_settings(NULL, 20, NULL, NULL);
+SELECT audio_rate_paisa FROM admin_update_booking_settings(NULL, 20, NULL, NULL);
 RESET ROLE;
 SELECT t.login(:G1);
 SET ROLE authenticated;
 SELECT create_booking(:'slot_l2', t.h(60), 10, 'audio', gen_random_uuid()) AS b3 \gset
-SELECT t.eq((SELECT fee_coins FROM bookings WHERE id = :'b3'), 200, 'new booking uses new admin rate');
-SELECT t.eq((SELECT fee_coins FROM bookings WHERE id = :'b1'), 100, 'confirmed booking keeps locked rate');
+SELECT t.eq((SELECT fee_paisa FROM bookings WHERE id = :'b3'), 200, 'new booking uses new admin rate');
+SELECT t.eq((SELECT fee_paisa FROM bookings WHERE id = :'b1'), 100, 'confirmed booking keeps locked rate');
 RESET ROLE;
 SELECT t.login(:ADMIN);
 SET ROLE authenticated;
-SELECT audio_rate_coins FROM admin_update_booking_settings(NULL, 10, NULL, NULL);
+SELECT audio_rate_paisa FROM admin_update_booking_settings(NULL, 10, NULL, NULL);
 SELECT t.throws($$SELECT admin_cancel_booking('$$ || :'b3' || $$', NULL)$$, 'REVIEW_NOTE_REQUIRED', 'decision 001: admin cancel needs a review note');
 SELECT t.throws($$SELECT admin_cancel_booking('$$ || :'b3' || $$', '   ')$$, 'REVIEW_NOTE_REQUIRED', 'decision 001: blank review note refused');
-SELECT t.eq((admin_cancel_booking(:'b3', 'verified by phone review')).refund_coins, 200, 'admin cancel refunds the full reserve');
+SELECT t.eq((admin_cancel_booking(:'b3', 'verified by phone review')).refund_paisa, 200, 'admin cancel refunds the full reserve');
 RESET ROLE;
 SELECT t.eq(t.bal(:G1), 900, 'guest wallet restored after admin cancel');
 
@@ -246,12 +249,12 @@ SELECT t.login(:GF);
 SET ROLE authenticated;
 SELECT (settle_booking(:'s_full')).status AS st \gset
 SELECT t.eq(:'st'::text, 'completed'::text, 'full session completed');
-SELECT t.eq((SELECT refund_coins || '/' || listener_earning_coins || '/' || platform_revenue_coins FROM bookings WHERE id = :'s_full'), '0/50/50', 'full: refund 0, listener 50, platform 50');
-SELECT t.eq((settle_booking(:'s_full')).refund_coins, 0, 'second settle is a no-op');
+SELECT t.eq((SELECT refund_paisa || '/' || listener_earning_paisa || '/' || platform_revenue_paisa FROM bookings WHERE id = :'s_full'), '0/50/50', 'full: refund 0, listener 50, platform 50');
+SELECT t.eq((settle_booking(:'s_full')).refund_paisa, 0, 'second settle is a no-op');
 RESET ROLE;
 SELECT t.eq(t.bal(:LF), 50, 'listener credited once');
 
--- 5b. Listener joins 2 minutes late → Guest refund for 2 minutes, Listener paid 8.
+-- 5b. Listener joins 2 minutes late → Guest billed 8 started minutes, Listener paid 480 s.
 SELECT t.login(:GF);
 SET ROLE authenticated;
 SELECT create_booking(:'slot_f', t.h(215), 10, 'audio', gen_random_uuid()) AS s_late \gset
@@ -262,7 +265,7 @@ SELECT t.shift(:'s_late', 215 + 70);
 SELECT t.login(:LF);
 SET ROLE authenticated;
 SELECT (settle_booking(:'s_late')).id IS NOT NULL;
-SELECT t.eq((SELECT refund_coins || '/' || listener_earning_coins || '/' || paid_minutes FROM bookings WHERE id = :'s_late'), '20/40/8', 'late 2 min: refund 20, listener 40 for 8 minutes');
+SELECT t.eq((SELECT refund_paisa || '/' || listener_earning_paisa || '/' || billed_minutes || '/' || paid_seconds FROM bookings WHERE id = :'s_late'), '20/40/8/480', 'late 2 min: refund 20, listener 40 for 480 s');
 RESET ROLE;
 
 -- 5c. Guest ends after 4 of 10 minutes → no refund, Listener paid 4, rest platform.
@@ -277,9 +280,44 @@ SELECT t.login(:GF);
 SET ROLE authenticated;
 SELECT (booking_end_session(:'s_early')).end_reason AS er \gset
 SELECT t.eq(:'er'::text, 'guest_left_early'::text, 'guest early exit recorded');
-SELECT t.eq((SELECT refund_coins || '/' || listener_earning_coins || '/' || platform_revenue_coins FROM bookings WHERE id = :'s_early'), '0/20/80', 'guest exit after 4 min: no refund, listener 20, platform 80');
+-- Real clock: about 4 minutes connected (exact seconds vary with the test's base minute).
+SELECT t.ok((SELECT paid_seconds BETWEEN 240 AND 299 FROM bookings WHERE id = :'s_early'), 'guest exit after ~4 min: connected seconds recorded');
+SELECT t.eq((SELECT refund_paisa || '/' || billed_minutes || '/' || (listener_earning_paisa = ROUND(paid_seconds * 5 / 60.0)::int)
+                    || '/' || (platform_revenue_paisa = 100 - listener_earning_paisa) FROM bookings WHERE id = :'s_early'),
+            '0/10/true/true', 'guest exit: no refund, listener paid per second, rest platform');
 SELECT t.eq((SELECT ends_at - starts_at FROM bookings WHERE id = :'s_early'), interval '10 minutes', 'fixed end time unchanged');
 RESET ROLE;
+
+-- 5c2. BOOKING-DECISION-009: setup took 90 s → 510 s connected → Guest billed ceil = 9 minutes;
+-- Listener 5.00 × 510 / 60 = 42.5 paisa → 43 (final paisa half-up).
+SELECT t.login(:GF);
+SET ROLE authenticated;
+SELECT create_booking(:'slot_f', t.h(275), 10, 'audio', gen_random_uuid()) AS s_setup \gset
+RESET ROLE;
+UPDATE bookings SET listener_checked_in_at = starts_at, guest_joined_at = starts_at,
+  session_started_at = starts_at + interval '90 seconds', status = 'running' WHERE id = :'s_setup';
+SELECT t.shift(:'s_setup', 275 + 70);
+SELECT t.login(:GF);
+SET ROLE authenticated;
+SELECT (settle_booking(:'s_setup')).id IS NOT NULL;
+RESET ROLE;
+SELECT t.eq((SELECT billed_minutes || '/' || paid_seconds || '/' || refund_paisa || '/' || listener_earning_paisa || '/' || platform_revenue_paisa
+             FROM bookings WHERE id = :'s_setup'), '9/510/10/43/47', 'decision 009: started-minute billing, per-second pay, half-up paisa');
+
+-- 5c3. BOOKING-DECISION-010 interim: Guest joins 3 minutes late → that time stays billed.
+SELECT t.login(:GF);
+SET ROLE authenticated;
+SELECT create_booking(:'slot_f', t.h(290), 10, 'audio', gen_random_uuid()) AS s_glate \gset
+RESET ROLE;
+UPDATE bookings SET listener_checked_in_at = starts_at, guest_joined_at = starts_at + interval '3 minutes',
+  session_started_at = starts_at + interval '3 minutes', status = 'running' WHERE id = :'s_glate';
+SELECT t.shift(:'s_glate', 290 + 70);
+SELECT t.login(:GF);
+SET ROLE authenticated;
+SELECT (settle_booking(:'s_glate')).id IS NOT NULL;
+RESET ROLE;
+SELECT t.eq((SELECT billed_minutes || '/' || paid_seconds || '/' || refund_paisa || '/' || listener_earning_paisa
+             FROM bookings WHERE id = :'s_glate'), '10/420/0/35', 'guest late join: no refund, listener paid 420 s');
 
 -- 5d. Listener no-show → full refund + 10% penalty, partial deduction, due.
 SELECT t.make_user('aaaaaaaa-0000-0000-0000-0000000000f2', 'b', 3);
@@ -304,10 +342,10 @@ SET ROLE authenticated;
 SELECT t.ok(process_due_bookings(50) >= 1, 'admin batch settles due bookings');
 RESET ROLE;
 SELECT t.eq((SELECT status || '/' || no_show_party FROM bookings WHERE id = :'s_ns'), 'no_show/listener', 'listener marked no-show');
-SELECT t.eq((SELECT refund_coins || '/' || penalty_coins || '/' || penalty_deducted_coins || '/' || penalty_due_coins FROM bookings WHERE id = :'s_ns'), '100/10/3/7', 'full refund, 10% penalty, 3 deducted, 7 due');
+SELECT t.eq((SELECT refund_paisa || '/' || penalty_paisa || '/' || penalty_deducted_paisa || '/' || penalty_due_paisa FROM bookings WHERE id = :'s_ns'), '100/10/3/7', 'full refund, 10% penalty, 3 deducted, 7 due');
 SELECT t.eq(t.bal(:GF), :gf_before, 'guest fully refunded');
 SELECT t.eq(t.bal(:LN), 0, 'listener balance deducted only to zero');
-SELECT t.eq((SELECT due_coins FROM booking_dues WHERE listener_id = :LN), 7, 'remaining penalty becomes due');
+SELECT t.eq((SELECT due_paisa FROM booking_dues WHERE listener_id = :LN), 7, 'remaining penalty becomes due');
 
 -- 5e. Future earnings recover the due.
 SELECT t.login(:GF);
@@ -319,9 +357,9 @@ UPDATE bookings SET listener_checked_in_at = starts_at, guest_joined_at = starts
 SELECT t.shift(:'s_rec', 320 + 70);
 SELECT t.login(:LN);
 SET ROLE authenticated;
-SELECT (settle_booking(:'s_rec')).due_recovered_coins AS rec \gset
+SELECT (settle_booking(:'s_rec')).due_recovered_paisa AS rec \gset
 SELECT t.eq(:rec, 7, 'due recovered from next earning');
-SELECT t.eq((SELECT due_coins FROM booking_dues), 0, 'due cleared');
+SELECT t.eq((SELECT due_paisa FROM booking_dues), 0, 'due cleared');
 RESET ROLE;
 SELECT t.eq(t.bal(:LN), 43, 'listener receives earning minus recovered due (50 − 7)');
 SELECT t.ok(EXISTS (SELECT 1 FROM booking_due_recoveries WHERE listener_id = :LN AND source = 'booking'),
@@ -338,7 +376,7 @@ SELECT t.login(:ADMIN);
 SET ROLE authenticated;
 SELECT t.ok(process_due_bookings(50) >= 1, 'second no-show settled');
 RESET ROLE;
-SELECT t.eq((SELECT due_coins FROM booking_dues WHERE listener_id = :LN), 10, 'new due created (balance zero)');
+SELECT t.eq((SELECT due_paisa FROM booking_dues WHERE listener_id = :LN), 10, 'new due created (balance zero)');
 SELECT t.ok((SELECT due_since FROM booking_dues WHERE listener_id = :LN) IS NOT NULL, 'due_since recorded');
 -- An instant-call earning from before the due must be ignored.
 INSERT INTO transactions (user_id, amount, type, description, created_at)
@@ -355,13 +393,13 @@ SELECT t.ok(NOT EXISTS (SELECT 1 FROM booking_due_recoveries WHERE listener_id <
 RESET ROLE;
 SELECT t.login(:ADMIN);
 SET ROLE authenticated;
-SELECT t.eq(recover_booking_dues(100), 10, 'decision 002: 10 coins recovered from instant-call earnings');
+SELECT t.eq(recover_booking_dues(100), 10, 'decision 002: 10 paisa recovered from instant-call earnings');
 SELECT t.eq(recover_booking_dues(100), 0, 'recovery is idempotent');
 RESET ROLE;
-SELECT t.eq((SELECT due_coins FROM booking_dues WHERE listener_id = :LN), 0, 'due cleared by instant-call earnings');
+SELECT t.eq((SELECT due_paisa FROM booking_dues WHERE listener_id = :LN), 0, 'due cleared by instant-call earnings');
 SELECT t.ok((SELECT due_since FROM booking_dues WHERE listener_id = :LN) IS NULL, 'due_since reset when cleared');
 SELECT t.eq(t.bal(:LN), 16, 'wallet: 6 + 20 earned − 10 recovered');
-SELECT t.eq((SELECT string_agg(recovered_coins::text, ',' ORDER BY created_at, earning_coins) FROM booking_due_recoveries
+SELECT t.eq((SELECT string_agg(recovered_paisa::text, ',' ORDER BY created_at, earning_paisa) FROM booking_due_recoveries
              WHERE listener_id = :LN AND source = 'instant_call'), '6,4', 'recovered 6 then 4; old earning ignored');
 SELECT t.eq((SELECT count(*)::int FROM transactions WHERE user_id = :LN AND type = 'spend' AND amount < 0
              AND description = 'আগাম বুকিং বকেয়া জরিমানা আদায়'), 2, 'each recovery recorded as a wallet transaction');
@@ -378,15 +416,17 @@ SELECT t.login(:ADMIN);
 SET ROLE authenticated;
 SELECT process_due_bookings(50) >= 1;
 RESET ROLE;
-SELECT t.eq((SELECT status || '/' || no_show_party || '/' || penalty_coins || '/' || refund_coins FROM bookings WHERE id = :'s_gns'), 'no_show/guest/0/0', 'guest no-show: no penalty, no refund');
+SELECT t.eq((SELECT status || '/' || no_show_party || '/' || penalty_paisa || '/' || refund_paisa FROM bookings WHERE id = :'s_gns'), 'no_show/guest/0/0', 'guest no-show: no penalty, no refund');
 
--- 5g. Verified technical failure → refund unused time only, once.
+-- 5g. Session recorded as a Guest early exit at 6 min (billed in full); Admin later verifies a
+-- technical failure → refund the unused 4 minutes once (decision 009 started-minute billing).
 SELECT t.login(:GF);
 SET ROLE authenticated;
 SELECT create_booking(:'slot_f', t.h(260), 10, 'audio', gen_random_uuid()) AS s_tech \gset
 RESET ROLE;
 UPDATE bookings SET listener_checked_in_at = starts_at, guest_joined_at = starts_at,
-  session_started_at = starts_at, session_ended_at = starts_at + interval '6 minutes', status = 'running' WHERE id = :'s_tech';
+  session_started_at = starts_at, session_ended_at = starts_at + interval '6 minutes',
+  end_reason = 'guest_left_early', status = 'running' WHERE id = :'s_tech';
 SELECT t.shift(:'s_tech', 260 + 70);
 SELECT t.login(:GF);
 SET ROLE authenticated;
@@ -395,12 +435,12 @@ SELECT t.throws($$SELECT admin_apply_booking_technical_refund('$$ || :'s_tech' |
 RESET ROLE;
 SELECT t.login(:ADMIN);
 SET ROLE authenticated;
-SELECT (admin_apply_booking_technical_refund(:'s_tech', 'verified')).refund_coins AS tr \gset
+SELECT (admin_apply_booking_technical_refund(:'s_tech', 'verified')).refund_paisa AS tr \gset
 SELECT t.eq(:tr, 40, 'technical failure refunds 4 unused minutes');
 SELECT t.throws($$SELECT admin_apply_booking_technical_refund('$$ || :'s_tech' || $$')$$, 'TECHNICAL_REFUND_NOT_ALLOWED', 'technical refund applied once');
 RESET ROLE;
-SELECT t.eq((SELECT status || '/' || listener_earning_coins || '/' || platform_revenue_coins FROM bookings WHERE id = :'s_tech'), 'refunded/30/30', 'listener keeps 6-minute earning; refund comes from platform share');
-SELECT t.throws($$UPDATE bookings SET refund_coins = reserved_coins WHERE id = '$$ || :'s_tech' || $$'$$, 'bookings_refund_protection', 'refund protection constraint');
+SELECT t.eq((SELECT status || '/' || listener_earning_paisa || '/' || platform_revenue_paisa FROM bookings WHERE id = :'s_tech'), 'refunded/30/30', 'listener keeps 6-minute earning; refund comes from platform share');
+SELECT t.throws($$UPDATE bookings SET refund_paisa = reserved_paisa WHERE id = '$$ || :'s_tech' || $$'$$, 'bookings_refund_protection', 'refund protection constraint');
 SELECT t.eq((SELECT count(*)::int FROM booking_ledger WHERE booking_id = :'s_full' AND kind = 'listener_earning'), 1, 'single earning ledger row');
 
 -- 5h. Extension only when the next 10 minutes are free.
@@ -425,7 +465,7 @@ SELECT t.bal(auth.uid()) AS before_ext \gset
 SELECT (booking_extend(:'s_ext')).duration_minutes AS ext_d \gset
 SELECT t.eq(:ext_d, 20, 'extension adds 10 minutes when free');
 SELECT t.eq(t.bal(auth.uid()), :before_ext - 100, 'extension charged at locked rate');
-SELECT t.eq((SELECT fee_coins || '/' || reserved_coins FROM bookings WHERE id = :'s_ext'), '200/200', 'extension adds to reserved fee');
+SELECT t.eq((SELECT fee_paisa || '/' || reserved_paisa FROM bookings WHERE id = :'s_ext'), '200/200', 'extension adds to reserved fee');
 RESET ROLE;
 
 -- Next booking 1 minute after the end → extension disabled with a warning.

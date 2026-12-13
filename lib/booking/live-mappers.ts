@@ -1,5 +1,6 @@
 /**
- * Booking Slots v1 — pure mappers from Supabase rows (coins) to the UI domain
+ * Booking Slots v1 — pure mappers from Supabase rows (integer paisa,
+ * BOOKING-DECISION-009: no coins) to the UI domain (taka)
  * types. Used by `live-source.ts` when NEXT_PUBLIC_BOOKING_DATA_SOURCE=supabase.
  */
 
@@ -10,8 +11,8 @@ import type {
 
 export interface SettingsRow {
   feature_enabled: boolean;
-  audio_rate_coins: number;
-  video_rate_coins: number;
+  audio_rate_paisa: number | null;
+  video_rate_paisa: number | null;
   listener_share_percent: number;
   updated_at: string;
 }
@@ -36,23 +37,25 @@ export interface BookingRow {
   duration_minutes: number;
   mode: SessionMode;
   status: BookingStatus;
-  guest_rate_coins: number;
-  listener_rate_coins: number;
-  fee_coins: number;
-  reserved_coins: number;
+  guest_rate_paisa: number;
+  /** numeric(12,2) — PostgREST may return it as a string. */
+  listener_rate_paisa: number | string;
+  fee_paisa: number;
+  reserved_paisa: number;
   listener_checked_in_at: string | null;
   guest_joined_at: string | null;
   connected_seconds: number | null;
   end_reason: SessionEndReason | 'admin_cancelled' | null;
   no_show_party: 'listener' | 'guest' | null;
-  paid_minutes: number;
+  billed_minutes: number;
+  paid_seconds: number;
   refunded_minutes: number;
-  refund_coins: number;
-  listener_earning_coins: number;
-  platform_revenue_coins: number;
-  penalty_coins: number;
-  penalty_deducted_coins: number;
-  penalty_due_coins: number;
+  refund_paisa: number;
+  listener_earning_paisa: number;
+  platform_revenue_paisa: number;
+  penalty_paisa: number;
+  penalty_deducted_paisa: number;
+  penalty_due_paisa: number;
   settled_at: string | null;
   created_at: string;
 }
@@ -68,8 +71,8 @@ export interface AuditRow {
 
 export interface DueRow {
   listener_id: string;
-  due_coins: number;
-  total_recovered_coins: number;
+  due_paisa: number;
+  total_recovered_paisa: number;
 }
 
 export interface ProfileRow {
@@ -79,6 +82,9 @@ export interface ProfileRow {
   is_verified?: boolean | null;
   hobby?: string | null;
 }
+
+/** Integer paisa (number or numeric string) → taka. */
+export const paisaToTaka = (paisa: number | string) => Number(paisa) / 100;
 
 export const AUDIT_ACTION_LABEL: Record<string, string> = {
   booking_confirmed: 'বুকিং নিশ্চিত (ফি রিজার্ভ)',
@@ -98,8 +104,9 @@ export function mapSettings(row: SettingsRow | null): { featureEnabled: boolean;
   return {
     featureEnabled: !!row?.feature_enabled,
     rateCard: {
-      audioPerMinute: row?.audio_rate_coins ?? 10,
-      videoPerMinute: row?.video_rate_coins ?? 10,
+      // 0 = not configured yet (no default rate, decision 011 interim).
+      audioPerMinute: row?.audio_rate_paisa == null ? 0 : paisaToTaka(row.audio_rate_paisa),
+      videoPerMinute: row?.video_rate_paisa == null ? 0 : paisaToTaka(row.video_rate_paisa),
       listenerSharePercent: row?.listener_share_percent ?? 50,
       updatedAt: row?.updated_at ?? new Date(0).toISOString(),
     },
@@ -151,11 +158,11 @@ export function mapBooking(row: BookingRow, audit: AuditRow[] = []): Booking {
     status: row.status,
     lockedRate: {
       mode: row.mode,
-      guestPerMinute: row.guest_rate_coins,
-      listenerPerMinute: row.listener_rate_coins,
+      guestPerMinute: paisaToTaka(row.guest_rate_paisa),
+      listenerPerMinute: paisaToTaka(row.listener_rate_paisa),
       lockedAt: row.created_at,
     },
-    guestFee: row.fee_coins,
+    guestFee: paisaToTaka(row.fee_paisa),
     createdAt: row.created_at,
     listenerCheckInDelaySeconds: row.listener_checked_in_at ? secondsBetween(row.starts_at, row.listener_checked_in_at) : null,
     guestArrived: row.guest_joined_at ? true : row.settled_at ? false : null,
@@ -165,15 +172,14 @@ export function mapBooking(row: BookingRow, audit: AuditRow[] = []): Booking {
       ? {
           status: row.status,
           noShowParty: row.no_show_party,
-          guestFee: row.fee_coins,
-          refundAmount: row.refund_coins,
-          listenerEarning: row.listener_earning_coins,
-          platformRevenue: row.platform_revenue_coins + row.penalty_deducted_coins,
-          penaltyAmount: row.penalty_coins,
-          penaltyDeducted: row.penalty_deducted_coins,
-          dueAmount: row.penalty_due_coins,
-          // DB settles in whole minutes until BOOKING-DECISION-009 is answered.
-          paidSeconds: row.paid_minutes * 60,
+          guestFee: paisaToTaka(row.fee_paisa),
+          refundAmount: paisaToTaka(row.refund_paisa),
+          listenerEarning: paisaToTaka(row.listener_earning_paisa),
+          platformRevenue: paisaToTaka(row.platform_revenue_paisa + row.penalty_deducted_paisa),
+          penaltyAmount: paisaToTaka(row.penalty_paisa),
+          penaltyDeducted: paisaToTaka(row.penalty_deducted_paisa),
+          dueAmount: paisaToTaka(row.penalty_due_paisa),
+          paidSeconds: row.paid_seconds,
           refundedSeconds: row.refunded_minutes * 60,
         }
       : null,
@@ -199,8 +205,8 @@ export function mapDue(row: DueRow, balance = 0): ListenerDueLedger {
   return {
     listenerId: row.listener_id,
     mockBalance: balance,
-    dueAmount: row.due_coins,
-    recoveredAmount: row.total_recovered_coins,
+    dueAmount: paisaToTaka(row.due_paisa),
+    recoveredAmount: paisaToTaka(row.total_recovered_paisa),
   };
 }
 

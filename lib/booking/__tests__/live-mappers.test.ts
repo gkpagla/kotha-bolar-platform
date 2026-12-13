@@ -9,22 +9,28 @@ const base: BookingRow = {
   id: 'b1', slot_id: 's1', guest_id: 'g1', listener_id: 'l1',
   starts_at: '2026-12-14T02:00:00.000Z', ends_at: '2026-12-14T02:10:00.000Z',
   duration_minutes: 10, mode: 'audio', status: 'confirmed',
-  guest_rate_coins: 10, listener_rate_coins: 5, fee_coins: 100, reserved_coins: 100,
+  guest_rate_paisa: 500, listener_rate_paisa: '250.00', fee_paisa: 5000, reserved_paisa: 5000,
   listener_checked_in_at: null, guest_joined_at: null, connected_seconds: null,
-  end_reason: null, no_show_party: null, paid_minutes: 0, refunded_minutes: 0,
-  refund_coins: 0, listener_earning_coins: 0, platform_revenue_coins: 0,
-  penalty_coins: 0, penalty_deducted_coins: 0, penalty_due_coins: 0,
+  end_reason: null, no_show_party: null, billed_minutes: 0, paid_seconds: 0, refunded_minutes: 0,
+  refund_paisa: 0, listener_earning_paisa: 0, platform_revenue_paisa: 0,
+  penalty_paisa: 0, penalty_deducted_paisa: 0, penalty_due_paisa: 0,
   settled_at: null, created_at: '2026-12-13T20:00:00.000Z',
 };
 
 describe('live mappers', () => {
-  it('defaults to the regular rate and OFF when settings are missing', () => {
-    expect(mapSettings(null)).toMatchObject({ featureEnabled: false, rateCard: { audioPerMinute: 10, listenerSharePercent: 50 } });
+  it('has no default rate and is OFF when settings are missing (decision 011 interim)', () => {
+    expect(mapSettings(null)).toMatchObject({ featureEnabled: false, rateCard: { audioPerMinute: 0, videoPerMinute: 0, listenerSharePercent: 50 } });
+  });
+
+  it('converts paisa settings to taka (decision 009)', () => {
+    const r = mapSettings({ feature_enabled: true, audio_rate_paisa: 505, video_rate_paisa: 800, listener_share_percent: 50, updated_at: 't' } as never);
+    expect(r.rateCard).toMatchObject({ audioPerMinute: 5.05, videoPerMinute: 8 });
   });
 
   it('maps an unsettled booking with the locked rate', () => {
     const b = mapBooking(base);
-    expect(b.lockedRate).toMatchObject({ guestPerMinute: 10, listenerPerMinute: 5 });
+    expect(b.lockedRate).toMatchObject({ guestPerMinute: 5, listenerPerMinute: 2.5 });
+    expect(b.guestFee).toBe(50);
     expect(b.settlement).toBeNull();
     expect(b.listenerCheckInDelaySeconds).toBeNull();
   });
@@ -36,9 +42,9 @@ describe('live mappers', () => {
   it('maps a listener no-show settlement', () => {
     const b = mapBooking({
       ...base, status: 'no_show', no_show_party: 'listener', settled_at: '2026-12-14T02:06:00.000Z',
-      refund_coins: 100, penalty_coins: 10, penalty_deducted_coins: 3, penalty_due_coins: 7,
+      refund_paisa: 5000, penalty_paisa: 500, penalty_deducted_paisa: 300, penalty_due_paisa: 200,
     });
-    expect(b.settlement).toMatchObject({ refundAmount: 100, penaltyAmount: 10, penaltyDeducted: 3, dueAmount: 7, platformRevenue: 3 });
+    expect(b.settlement).toMatchObject({ refundAmount: 50, penaltyAmount: 5, penaltyDeducted: 3, dueAmount: 2, platformRevenue: 3 });
   });
 
   it('does not create a settlement for cancelled bookings', () => {

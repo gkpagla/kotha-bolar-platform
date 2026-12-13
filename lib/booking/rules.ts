@@ -325,19 +325,23 @@ export interface SettlementInput {
 }
 
 /**
- * Per-second money in integer paisa (BOOKING-DECISION-005/006).
- * Sub-paisa rounding is interim pending BOOKING-DECISION-009:
- * refunds round half-up, Listener earnings round down, platform keeps the rest.
+ * Money in integer paisa (BOOKING-DECISION-009: taka/paisa only).
+ * Listener earning = Listener minute rate × connected seconds / 60, final
+ * fractional paisa rounded half-up.
  */
-const perSecondRefund = (paisaPerMinute: number, seconds: number) =>
-  Math.floor((paisaPerMinute * seconds * 2 + 60) / 120);
-const perSecondEarning = (paisaPerMinute: number, seconds: number) =>
-  Math.floor((paisaPerMinute * seconds) / 60);
+const halfUpDiv = (numerator: number, denominator: number) =>
+  Math.floor((numerator * 2 + denominator) / (denominator * 2));
 
 /**
  * Settles one booking according to the locked rules and approved decisions.
  * The end time is fixed: connected time never exceeds the booked window minus
  * the late-join delay.
+ *
+ * BOOKING-DECISION-009: the Guest is billed ceil(connected seconds / 60) ×
+ * Guest minute rate; the reserved remainder is refunded. Waiting time, buffer,
+ * late unused time and disconnected time are not paid to the Listener.
+ * BOOKING-DECISION-010 (WAITING_FOR_OWNER) interim: time the Guest caused to
+ * go unconnected (Guest left early, Guest no-show) stays billed as before.
  */
 export function settleBooking(input: SettlementInput): SettlementResult {
   const duration = input.durationMinutes;
@@ -390,19 +394,17 @@ export function settleBooking(input: SettlementInput): SettlementResult {
   const serviceable = durationSeconds - lateSeconds;
   const connected = Math.max(0, Math.min(serviceable, Math.floor(input.connectedSeconds)));
 
-  // Rule 6 / BOOKING-DECISION-006: refund the actual late seconds, not rounded up to minutes.
-  let refundedSeconds = lateSeconds;
-  // Rule 15 + BOOKING-DECISION-007: technical failure or Listener ending early → unused time.
-  if (input.endReason === 'technical_failure_verified' || input.endReason === 'listener_left_early') {
-    refundedSeconds = durationSeconds - connected;
-  }
-  // Rules 8/9: Guest leaving early gets no extra refund.
-
-  const refund = Math.min(fee, perSecondRefund(guestPaisa, refundedSeconds));
-  // Rule 7 / BOOKING-DECISION-005: Listener paid per actual connected second.
-  const earning = Math.min(fee - refund, perSecondEarning(listenerPaisa, connected));
+  // Rules 8–9 / BOOKING-DECISION-010 interim: after the Guest leaves, the rest
+  // of the serviceable window stays billed to the Guest.
+  const guestCausedSeconds = input.endReason === 'guest_left_early' ? serviceable - connected : 0;
+  const billedMinutes = Math.min(duration, Math.ceil((connected + guestCausedSeconds) / 60));
+  const charge = billedMinutes * guestPaisa;
+  const refund = fee - charge;
+  const refundedSeconds = durationSeconds - billedMinutes * 60;
+  // BOOKING-DECISION-005/009: Listener paid per actual connected second.
+  const earning = Math.min(charge, halfUpDiv(listenerPaisa * connected, 60));
   const status: BookingStatus =
-    input.endReason === 'technical_failure_verified' && refundedSeconds > 0 ? 'refunded' : 'completed';
+    input.endReason === 'technical_failure_verified' && refund > 0 ? 'refunded' : 'completed';
 
   return {
     ...base,
@@ -411,7 +413,7 @@ export function settleBooking(input: SettlementInput): SettlementResult {
     refundedSeconds,
     listenerEarning: toTaka(earning),
     paidSeconds: connected,
-    platformRevenue: toTaka(fee - refund - earning),
+    platformRevenue: toTaka(charge - earning),
   };
 }
 

@@ -14,7 +14,7 @@
      - booking_slots         Listener free-time windows (no overlap per Listener)
      - bookings              Guest bookings with locked rate and settlement
      - booking_dues          outstanding Listener no-show penalty (per Listener)
-     - booking_ledger        every coin movement caused by a booking
+     - booking_ledger        every money movement (integer paisa) caused by a booking
      - booking_due_recoveries  due recovered from any Listener earning (decision 002)
      - booking_audit_log     append-only audit history
 
@@ -35,16 +35,17 @@
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
 -- ---------------------------------------------------------------------------
--- Settings (single row). Rates mirror the existing regular instant-call rate:
--- 10 coins/minute with a 50% Listener share (see finish_call). Changing these
--- values never changes the instant-call rules, and confirmed bookings keep the
--- rate locked on the booking row.
+-- Settings (single row). All money is integer paisa (BOOKING-DECISION-009:
+-- no coins). Rates follow the Admin regular audio/video rates (decision 008)
+-- and have NO default (decision 011 interim): the Admin sets them before the
+-- feature can be enabled. Changing these values never changes the instant-call
+-- rules, and confirmed bookings keep the rate locked on the booking row.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.booking_settings (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
   feature_enabled boolean NOT NULL DEFAULT false,
-  audio_rate_coins integer NOT NULL DEFAULT 10 CHECK (audio_rate_coins > 0),
-  video_rate_coins integer NOT NULL DEFAULT 10 CHECK (video_rate_coins > 0),
+  audio_rate_paisa integer CHECK (audio_rate_paisa > 0),
+  video_rate_paisa integer CHECK (video_rate_paisa > 0),
   listener_share_percent integer NOT NULL DEFAULT 50
     CHECK (listener_share_percent BETWEEN 0 AND 100),
   updated_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -101,10 +102,11 @@ CREATE TABLE IF NOT EXISTS public.bookings (
     'completed', 'cancelled', 'refunded', 'no_show'
   )),
   -- Rate locked at confirmation (rule 17)
-  guest_rate_coins integer NOT NULL CHECK (guest_rate_coins > 0),
-  listener_rate_coins integer NOT NULL CHECK (listener_rate_coins >= 0),
-  fee_coins integer NOT NULL CHECK (fee_coins > 0),
-  reserved_coins integer NOT NULL DEFAULT 0 CHECK (reserved_coins >= 0),
+  guest_rate_paisa integer NOT NULL CHECK (guest_rate_paisa > 0),
+  -- Exact Listener minute rate (paisa, 2 decimals); earnings round once, half-up.
+  listener_rate_paisa numeric(12,2) NOT NULL CHECK (listener_rate_paisa >= 0),
+  fee_paisa integer NOT NULL CHECK (fee_paisa > 0),
+  reserved_paisa integer NOT NULL DEFAULT 0 CHECK (reserved_paisa >= 0),
   -- Session facts
   listener_checked_in_at timestamptz,
   guest_joined_at timestamptz,
@@ -117,15 +119,16 @@ CREATE TABLE IF NOT EXISTS public.bookings (
   )),
   -- Settlement (written exactly once by _booking_settle)
   no_show_party text CHECK (no_show_party IN ('listener', 'guest')),
-  paid_minutes integer NOT NULL DEFAULT 0 CHECK (paid_minutes >= 0),
+  billed_minutes integer NOT NULL DEFAULT 0 CHECK (billed_minutes >= 0),  -- Guest, started minutes
+  paid_seconds integer NOT NULL DEFAULT 0 CHECK (paid_seconds >= 0),      -- Listener, connected seconds
   refunded_minutes integer NOT NULL DEFAULT 0 CHECK (refunded_minutes >= 0),
-  refund_coins integer NOT NULL DEFAULT 0 CHECK (refund_coins >= 0),
-  listener_earning_coins integer NOT NULL DEFAULT 0 CHECK (listener_earning_coins >= 0),
-  due_recovered_coins integer NOT NULL DEFAULT 0 CHECK (due_recovered_coins >= 0),
-  platform_revenue_coins integer NOT NULL DEFAULT 0 CHECK (platform_revenue_coins >= 0),
-  penalty_coins integer NOT NULL DEFAULT 0 CHECK (penalty_coins >= 0),
-  penalty_deducted_coins integer NOT NULL DEFAULT 0 CHECK (penalty_deducted_coins >= 0),
-  penalty_due_coins integer NOT NULL DEFAULT 0 CHECK (penalty_due_coins >= 0),
+  refund_paisa integer NOT NULL DEFAULT 0 CHECK (refund_paisa >= 0),
+  listener_earning_paisa integer NOT NULL DEFAULT 0 CHECK (listener_earning_paisa >= 0),
+  due_recovered_paisa integer NOT NULL DEFAULT 0 CHECK (due_recovered_paisa >= 0),
+  platform_revenue_paisa integer NOT NULL DEFAULT 0 CHECK (platform_revenue_paisa >= 0),
+  penalty_paisa integer NOT NULL DEFAULT 0 CHECK (penalty_paisa >= 0),
+  penalty_deducted_paisa integer NOT NULL DEFAULT 0 CHECK (penalty_deducted_paisa >= 0),
+  penalty_due_paisa integer NOT NULL DEFAULT 0 CHECK (penalty_due_paisa >= 0),
   settled_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -133,13 +136,13 @@ CREATE TABLE IF NOT EXISTS public.bookings (
   CONSTRAINT bookings_guest_not_listener CHECK (guest_id <> listener_id),
   CONSTRAINT bookings_duration_matches CHECK (ends_at - starts_at = make_interval(mins => duration_minutes)),
   CONSTRAINT bookings_whole_minutes CHECK (EXTRACT(SECOND FROM starts_at) = 0),
-  CONSTRAINT bookings_fee_matches CHECK (fee_coins = guest_rate_coins * duration_minutes),
+  CONSTRAINT bookings_fee_matches CHECK (fee_paisa = guest_rate_paisa * duration_minutes),
   -- Refund protection: money paid out can never exceed what was reserved.
   CONSTRAINT bookings_refund_protection CHECK (
-    refund_coins + listener_earning_coins <= reserved_coins
-    AND refund_coins <= fee_coins
+    refund_paisa + listener_earning_paisa <= reserved_paisa
+    AND refund_paisa <= fee_paisa
   ),
-  CONSTRAINT bookings_penalty_split CHECK (penalty_deducted_coins + penalty_due_coins = penalty_coins),
+  CONSTRAINT bookings_penalty_split CHECK (penalty_deducted_paisa + penalty_due_paisa = penalty_paisa),
   CONSTRAINT bookings_unique_client_request UNIQUE (guest_id, client_request_id),
   -- Rule 2: active bookings of one Listener keep a 1-minute gap.
   CONSTRAINT bookings_listener_gap EXCLUDE USING gist (
@@ -181,16 +184,16 @@ FOR EACH ROW EXECUTE FUNCTION public._bookings_set_buffer();
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.booking_dues (
   listener_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  due_coins integer NOT NULL DEFAULT 0 CHECK (due_coins >= 0),
-  total_penalty_coins integer NOT NULL DEFAULT 0 CHECK (total_penalty_coins >= 0),
-  total_recovered_coins integer NOT NULL DEFAULT 0 CHECK (total_recovered_coins >= 0),
+  due_paisa integer NOT NULL DEFAULT 0 CHECK (due_paisa >= 0),
+  total_penalty_paisa integer NOT NULL DEFAULT 0 CHECK (total_penalty_paisa >= 0),
+  total_recovered_paisa integer NOT NULL DEFAULT 0 CHECK (total_recovered_paisa >= 0),
   -- BOOKING-DECISION-002: earnings credited after this moment recover the due.
   due_since timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- ---------------------------------------------------------------------------
--- Ledger of coin movements caused by bookings. user_id NULL = platform.
+-- Ledger of money movements (paisa) caused by bookings. user_id NULL = platform.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.booking_ledger (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -200,7 +203,7 @@ CREATE TABLE IF NOT EXISTS public.booking_ledger (
     'reserve', 'extension_reserve', 'refund', 'technical_refund', 'listener_earning', 'due_recovery',
     'penalty_deducted', 'penalty_due', 'platform_revenue', 'platform_penalty'
   )),
-  coins integer NOT NULL CHECK (coins >= 0),
+  amount_paisa integer NOT NULL CHECK (amount_paisa >= 0),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -224,8 +227,8 @@ CREATE TABLE IF NOT EXISTS public.booking_due_recoveries (
   listener_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   transaction_id uuid NOT NULL UNIQUE REFERENCES public.transactions(id) ON DELETE CASCADE,
   source text NOT NULL CHECK (source IN ('booking', 'instant_call')),
-  earning_coins integer NOT NULL CHECK (earning_coins >= 0),
-  recovered_coins integer NOT NULL CHECK (recovered_coins >= 0 AND recovered_coins <= earning_coins),
+  earning_paisa integer NOT NULL CHECK (earning_paisa >= 0),
+  recovered_paisa integer NOT NULL CHECK (recovered_paisa >= 0 AND recovered_paisa <= earning_paisa),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS booking_due_recoveries_listener_idx

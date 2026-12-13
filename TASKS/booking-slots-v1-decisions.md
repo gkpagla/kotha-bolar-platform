@@ -78,4 +78,4 @@ Rule: unclear business, financial, refund, penalty, pricing, permission and acce
 - Owner answer: —
 - Status: WAITING_FOR_OWNER
 - Commit SHA: —
-- Interim: booking schema, functions, mock and tests are converted to integer paisa now. All booking wallet access goes through two helper functions that treat the wallet amount as paisa. Booking rates have no default; the Admin must set them before the feature can be enabled. Existing wallet, call and top-up objects are not changed in this branch.
+- Interim: booking schema, functions, mock and tests are converted to integer paisa now. All booking wallet access goes through the _booking_wallet_lock, _booking_wallet_debit and _booking_wallet_credit helper functions, which treat the wallet amount as paisa. Booking rates have no default; the Admin must set them before the feature can be enabled. Existing wallet, call and top-up objects are not changed in this branch.

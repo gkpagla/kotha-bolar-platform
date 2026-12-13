@@ -271,24 +271,26 @@ describe('settlement (mock)', () => {
     expect(r).toMatchObject({ refundAmount: 10, listenerEarning: 20, paidSeconds: 480, refundedSeconds: 120, platformRevenue: 20 });
   });
 
-  it('decision 006: late seconds are refunded proportionally, not rounded up to minutes', () => {
-    // 90 s late at ৳5/min → ৳7.50 refund; 510 s paid at ৳2.50/min → ৳21.25.
+  it('decision 009: Guest billed by started minute of connected time', () => {
+    // 90 s late → 510 s connected → ceil(8.5) = 9 minutes billed (৳45), refund ৳5.
+    // Listener: 510 s × ৳2.50/min = ৳21.25.
     const r = settleBooking({ ...base, listenerCheckInDelaySeconds: 90, connectedSeconds: 600 });
-    expect(r).toMatchObject({ refundAmount: 7.5, listenerEarning: 21.25, paidSeconds: 510, platformRevenue: 21.25 });
+    expect(r).toMatchObject({ refundAmount: 5, listenerEarning: 21.25, paidSeconds: 510, refundedSeconds: 60, platformRevenue: 23.75 });
   });
 
-  it('decision 005: sub-paisa remainders — refund half-up, earning floored, totals balance', () => {
-    // 1 s late at ৳5/min = 8.33 paisa → 8 paisa refund; 599 s at 250 paisa/min = 2495.83 → 2495 paisa.
+  it('decision 009: Listener paid per second, final paisa half-up, totals balance', () => {
+    // 1 s late → 599 s → 10 minutes billed; 599 × 250 / 60 = 2495.83 → 2496 paisa.
     const r = settleBooking({ ...base, listenerCheckInDelaySeconds: 1, connectedSeconds: 600 });
-    expect(r).toMatchObject({ refundAmount: 0.08, listenerEarning: 24.95, paidSeconds: 599 });
+    expect(r).toMatchObject({ refundAmount: 0, listenerEarning: 24.96, paidSeconds: 599 });
     expect(Math.round((r.refundAmount + r.listenerEarning + r.platformRevenue) * 100)).toBe(5000);
-    // 2 s late = 16.67 paisa → 17 paisa (half-up).
-    expect(settleBooking({ ...base, listenerCheckInDelaySeconds: 2 }).refundAmount).toBe(0.17);
+    // 3 s × 250 / 60 = 12.5 paisa → 13 paisa (half-up); Guest billed 1 started minute.
+    const t = settleBooking({ ...base, connectedSeconds: 3, endReason: 'technical_failure_verified' });
+    expect(t).toMatchObject({ listenerEarning: 0.13, refundAmount: 45, platformRevenue: 4.87 });
   });
 
-  it('connection setup time does not extend the session or get paid', () => {
+  it('connection setup time does not extend the session and is not billed or paid (decision 009)', () => {
     const r = settleBooking({ ...base, connectedSeconds: 540 });
-    expect(r).toMatchObject({ refundAmount: 0, listenerEarning: 22.5, paidSeconds: 540 });
+    expect(r).toMatchObject({ refundAmount: 5, listenerEarning: 22.5, paidSeconds: 540, platformRevenue: 22.5 });
   });
 
   it('Guest ends a 10-minute session after 4 minutes: no refund, Listener paid 4 minutes', () => {
@@ -325,7 +327,8 @@ describe('settlement (mock)', () => {
 
   it('decision 007: Listener ending early refunds unused time with no penalty', () => {
     const r = settleBooking({ ...base, connectedSeconds: 330, endReason: 'listener_left_early' });
-    expect(r).toMatchObject({ status: 'completed', refundAmount: 22.5, listenerEarning: 13.75, penaltyAmount: 0, dueAmount: 0 });
+    // 330 s → 6 started minutes billed (৳30), refund ৳20, Listener ৳13.75.
+    expect(r).toMatchObject({ status: 'completed', refundAmount: 20, listenerEarning: 13.75, platformRevenue: 16.25, penaltyAmount: 0, dueAmount: 0 });
   });
 
   it('decision 008: no-show penalty rounds half-up to the paisa', () => {
