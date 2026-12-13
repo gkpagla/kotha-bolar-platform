@@ -82,7 +82,7 @@ Rule: unclear business, financial, refund, penalty, pricing, permission and acce
 ## BOOKING-DECISION-012 — Listener late and Guest-caused loss in the same booking
 - Question: Decision 010 charges the full booked fee when the Guest joins late or leaves early. If the Listener was ALSO late in the same booking (example: Listener checks in 2 minutes late, then the Guest leaves early at minute 5), should the Guest still pay the full booked fee, or get the Listener's 2 late minutes refunded and pay the rest in full?
 - Claude recommendation: Refund the Listener's late minutes (the Listener caused them); charge the rest of the booking in full (the Guest caused that loss).
-- Owner answer: —
-- Status: WAITING_FOR_OWNER
-- Commit SHA: —
-- Interim (unchanged behaviour): the Listener's late minutes stay refunded; the rest is charged in full. A Guest no-show stays at no refund (decision 003).
+- Owner answer: If the Listener is late, refund the Listener-caused late minutes. If the Guest then leaves early, the remaining Guest-caused unused time is not refunded and remains charged; a Guest no-show remains no refund under decision 003.
+- Status: APPROVED
+- Commit SHA: pending
+- Interim: Keep the Listener-late refund and Guest-caused full charge behaviour.
