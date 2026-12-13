@@ -332,7 +332,7 @@ describe('settlement (mock)', () => {
     expect(settleBooking({ ...base, connectedSeconds: 330 }).refundAmount).toBe(20);
   });
 
-  it('decision 012 interim: Listener late time stays refundable even when the Guest leaves early', () => {
+  it('decision 012: Listener late time stays refundable even when the Guest leaves early', () => {
     const r = settleBooking({ ...base, listenerCheckInDelaySeconds: 120, connectedSeconds: 200, endReason: 'guest_left_early' });
     expect(r).toMatchObject({ refundAmount: 10, listenerEarning: 8.33 });
   });

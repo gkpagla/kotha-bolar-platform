@@ -24,7 +24,7 @@
   billed ceil(connected seconds / 60) × locked Guest minute rate; the Listener
   is paid locked Listener minute rate × connected seconds / 60, final paisa
   rounded half-up. Guest late join, no-show or early leave → full booked fee
-  (decision 010; Listener late time stays refundable, decision 012 interim). Wallet access goes through _booking_wallet_* helpers only
+  (decision 010; Listener late time stays refundable, decision 012). Wallet access goes through _booking_wallet_* helpers only
   (decision 011 interim: the wallet amount is treated as paisa).
    8–9 Guest early exit → no refund            _booking_settle
    10 extension only if next 10 min are free   booking_extend
@@ -306,7 +306,7 @@ BEGIN
   END IF;
 
   -- BOOKING-DECISION-010: Guest late join or early leave → full booked fee
-  -- (Listener's own late time stays refundable: BOOKING-DECISION-012 interim).
+  -- (Listener's own late time stays refundable: BOOKING-DECISION-012).
   IF b.guest_joined_at IS NOT NULL THEN
     v_guest_late := GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (
       b.guest_joined_at - GREATEST(b.starts_at, b.listener_checked_in_at))))::integer);

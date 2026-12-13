@@ -229,7 +229,7 @@ SELECT t.eq(t.bal(:G1), 900, 'guest wallet restored after admin cancel');
 -- ---------------------------------------------------------------------------
 -- Fresh actors per scenario.
 SELECT t.make_user('aaaaaaaa-0000-0000-0000-0000000000f1', 'b', 0);
-SELECT t.make_user('11111111-0000-0000-0000-0000000000f1', 'a', 1000);
+SELECT t.make_user('11111111-0000-0000-0000-0000000000f1', 'a', 2000);
 \set LF '''aaaaaaaa-0000-0000-0000-0000000000f1'''
 \set GF '''11111111-0000-0000-0000-0000000000f1'''
 SELECT t.login(:LF);
@@ -318,6 +318,23 @@ SELECT (settle_booking(:'s_glate')).id IS NOT NULL;
 RESET ROLE;
 SELECT t.eq((SELECT billed_minutes || '/' || paid_seconds || '/' || refund_paisa || '/' || listener_earning_paisa
              FROM bookings WHERE id = :'s_glate'), '10/360/0/30', 'decision 010: guest late join → full fee, listener paid 360 s');
+
+-- 5c4. BOOKING-DECISION-012: Listener 2 min late, then Guest leaves at minute 5 →
+-- Listener's 2 late minutes refunded, the rest charged; Listener paid 180 s.
+SELECT t.login(:GF);
+SET ROLE authenticated;
+SELECT create_booking(:'slot_f', t.h(305), 10, 'audio', gen_random_uuid()) AS s_mixed \gset
+RESET ROLE;
+UPDATE bookings SET listener_checked_in_at = starts_at + interval '2 minutes', guest_joined_at = starts_at,
+  session_started_at = starts_at + interval '2 minutes', session_ended_at = starts_at + interval '5 minutes',
+  end_reason = 'guest_left_early', status = 'running' WHERE id = :'s_mixed';
+SELECT t.shift(:'s_mixed', 305 + 70);
+SELECT t.login(:GF);
+SET ROLE authenticated;
+SELECT (settle_booking(:'s_mixed')).id IS NOT NULL;
+RESET ROLE;
+SELECT t.eq((SELECT billed_minutes || '/' || refund_paisa || '/' || paid_seconds || '/' || listener_earning_paisa
+             FROM bookings WHERE id = :'s_mixed'), '8/20/180/15', 'decision 012: listener late refunded, guest early exit charged');
 
 -- 5d. Listener no-show → full refund + 10% penalty, partial deduction, due.
 SELECT t.make_user('aaaaaaaa-0000-0000-0000-0000000000f2', 'b', 3);

@@ -344,8 +344,8 @@ const halfUpDiv = (numerator: number, denominator: number) =>
  * late unused time and disconnected time are not paid to the Listener.
  * BOOKING-DECISION-010: Guest late join, no-show or early leave → full booked
  * fee, no refund. Listener/system/verified technical problems → billed by
- * actual connected time. BOOKING-DECISION-012 (WAITING_FOR_OWNER) interim: if
- * the Listener was also late, the Listener's late minutes stay refunded.
+ * actual connected time. BOOKING-DECISION-012: if the Listener was also late,
+ * the Listener's late minutes are refunded; the Guest-caused rest is charged.
  */
 export function settleBooking(input: SettlementInput): SettlementResult {
   const duration = input.durationMinutes;
@@ -399,7 +399,7 @@ export function settleBooking(input: SettlementInput): SettlementResult {
   const connected = Math.max(0, Math.min(serviceable, Math.floor(input.connectedSeconds)));
 
   // Rules 8–9 / BOOKING-DECISION-010: Guest-caused loss → full booked fee
-  // (only the Listener's own late time stays refundable, decision 012 interim).
+  // (only the Listener's own late time stays refundable, decision 012).
   const guestCaused = input.endReason === 'guest_left_early' || (input.guestJoinDelaySeconds ?? 0) > 0;
   const billedMinutes = Math.min(duration, Math.ceil((guestCaused ? serviceable : connected) / 60));
   const charge = billedMinutes * guestPaisa;
