@@ -26,7 +26,7 @@ Batch 4 (wire pages/actions to live source): BLOCKED on B2 (cannot verify withou
 5. Policy decisions — BLOCKED (owner): confirmed-booking cancel by Guest; due recovery from instant-call earnings; guest no-show refund.
 
 ## Blockers
-- B1 GitHub push: 403 "Claude doesn't have GitHub access to gkpagla/kotha-bolar-platform". Fix: reconnect https://claude.ai/connect-github and install the Claude GitHub App on the repo. Commits are kept locally until then. Re-checked after user reconnected: git push still 403 at the git proxy, although `gh api` shows push permission; the Claude GitHub App likely still needs installing on the repo/org (https://github.com/apps/claude/installations/select_target), possibly followed by a new session.
+- B1 GitHub push: RESOLVED — branch pushed to origin after the Claude GitHub App was installed.
 - B2 Staging Supabase project ref + approval to apply migrations there (never production).
 - B3 Owner decisions listed in Remaining #5.
 
@@ -40,4 +40,4 @@ Typecheck OK · Vitest 50/50 · DB 80/80 rules + 17/17 concurrency · next build
 `npm run typecheck && npm test && npm run test:db && npx next build`
 
 ## Next step
-Push branch once B1 is fixed. Then wait for B2/B3; no further independent work in this task.
+Wait for B2 (staging Supabase ref + approval) and B3 (owner decisions); no further independent work in this task.

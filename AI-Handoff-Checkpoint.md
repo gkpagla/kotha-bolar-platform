@@ -8,4 +8,4 @@ Commands:
 - `npm ci` then `npm run typecheck`, `npm test`, `npm run test:db` (needs local Postgres 16: `pg_ctlcluster 16 main start`), `npx next build`.
 - Preview: `npm run dev` → `/home/a/booking?preview=1`, `/home/b/booking-slots?preview=1`, `/admin/bookings?preview=1`.
 
-Last checkpoint: see `git log -1`. Push status: blocked (B1) unless current-task.md says otherwise.
+Last checkpoint: see `git log -1`. Push status: branch is on origin; push normally.
