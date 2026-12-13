@@ -10,3 +10,5 @@ Commands:
 - Preview: `npm run dev` → `/home/a/booking?preview=1`, `/home/b/booking-slots?preview=1`, `/admin/bookings?preview=1`.
 
 Last checkpoint: see `git log -1`. Push status: branch is on origin; push normally.
+
+Owner reply rule: chat reply = git references only (commit SHA, file path, decision titles). Questions, details and results go in the git task files, never in chat.
