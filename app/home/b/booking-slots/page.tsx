@@ -23,6 +23,7 @@ import {
 import { MOCK_LISTENER_ID } from '@/lib/booking/mock-data';
 import { bookingActions, useBookingStore } from '@/lib/booking/store';
 import { resolveDataSource } from '@/lib/booking/live-source';
+import { BookingSession } from '@/components/booking/session';
 import {
   deriveLiveStatus, feePreview, freeMinutesInSlot, isBlockingStatus, isTerminalStatus,
   LISTENER_CHECKIN_GRACE_MINUTES, nextWaitingScreenAt, rangeLength, rangeOf, SLOT_ERROR_TEXT,
@@ -137,8 +138,9 @@ function StatTile({ icon, label, value, tone }: { icon: React.ReactNode; label: 
 function WaitingScreen({
   bookings, state, now, nowMinute,
 }: { bookings: Booking[]; state: BookingStoreState; now: number; nowMinute: number }) {
-  const running = bookings.find((b) => deriveLiveStatus(b, nowMinute) === 'running');
-  const next = bookings.find((b) => rangeOf(b).start > nowMinute);
+  const remote = resolveDataSource() === 'supabase';
+  const running = remote ? undefined : bookings.find((b) => deriveLiveStatus(b, nowMinute) === 'running');
+  const next = bookings.find((b) => remote ? rangeOf(b).end > nowMinute : rangeOf(b).start > nowMinute);
   const guestName = (id: string) => state.guests.find((g) => g.id === id)?.name ?? 'Guest';
   const [msg, setMsg] = useState('');
   if (!running && !next) return null;
@@ -190,6 +192,7 @@ function WaitingScreen({
           <Countdown targetMs={new Date(n.startAt).getTime()} now={now} label="শুরু হতে" />
         </div>
       </div>
+      {resolveDataSource() === 'supabase' && <BookingSession key={n.id} booking={n} now={now} />}
       {checkedIn ? (
         <p className="mt-3 flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-sm font-bold">
           <CheckCircle2 size={16} aria-hidden /> আপনি চেক-ইন করেছেন — Guest-এর অপেক্ষায়

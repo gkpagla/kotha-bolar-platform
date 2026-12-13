@@ -21,6 +21,8 @@ import {
 import { MOCK_GUEST_ID } from '@/lib/booking/mock-data';
 import { bookingActions, useBookingStore } from '@/lib/booking/store';
 import { resolveDataSource } from '@/lib/booking/live-source';
+import { liveBookingActions } from '@/lib/booking/live-actions';
+import { BookingSession } from '@/components/booking/session';
 import {
   canGuestCancelBooking, deriveLiveStatus, durationOptions, EXTENSION_MINUTES, feePreview,
   findAvailableStarts, fromEpochMinute, getExtensionState, isBlockingStatus, isTerminalStatus,
@@ -455,9 +457,13 @@ function UpcomingCard({
   booking: Booking; state: BookingStoreState; now: number; nowMinute: number; guestId: string;
 }) {
   const listener = state.listeners.find((l) => l.id === booking.listenerId);
-  const live = deriveLiveStatus(booking, nowMinute);
+  const useLiveData = resolveDataSource() === 'supabase';
+  const displayedStatus = deriveLiveStatus(booking, nowMinute);
+  const live = useLiveData && displayedStatus === 'running' && booking.status !== 'running'
+    ? 'waiting' : displayedStatus;
   const r = rangeOf(booking);
   const [msg, setMsg] = useState('');
+  const [joining, setJoining] = useState(false);
   const startMs = new Date(booking.startAt).getTime();
   const endMs = new Date(booking.endAt).getTime();
   const ext = getExtensionState({
@@ -505,7 +511,25 @@ function UpcomingCard({
           {booking.listenerCheckInDelaySeconds !== null ? ' Listener প্রস্তুত।' : ' Listener এখনো চেক-ইন করেননি।'}
         </p>
       )}
+      {useLiveData && live === 'waiting' && !booking.guestArrived && now < endMs && (
+        <button type="button" disabled={joining} className="mt-3 w-full rounded-xl bg-violet-600 py-2 text-sm font-bold text-white disabled:opacity-60"
+          onClick={async () => {
+            setJoining(true);
+            try {
+              const result = await liveBookingActions.guestJoin(booking.id);
+              setMsg(result.ok ? 'আপনি ওয়েটিং রুমে যোগ দিয়েছেন।' : result.message);
+              if (result.ok) window.dispatchEvent(new Event('booking:changed'));
+            } catch {
+              setMsg('যোগ দেওয়া যায়নি। আবার চেষ্টা করুন।');
+            } finally {
+              setJoining(false);
+            }
+          }}>
+          ওয়েটিং রুমে যোগ দিন
+        </button>
+      )}
 
+      {useLiveData && <BookingSession key={booking.id} booking={booking} now={now} />}
       {live === 'running' && (
         <div className="mt-3 space-y-2">
           <div className="h-2 overflow-hidden rounded-full bg-gray-100" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="সেশনের অগ্রগতি">
