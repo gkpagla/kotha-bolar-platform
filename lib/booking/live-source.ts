@@ -25,7 +25,7 @@ export type LiveLoadResult = { ok: true; state: BookingStoreState } | { ok: fals
 
 /** Loads everything the current user may see (RLS decides the rows). */
 export async function loadLiveBookingState(): Promise<LiveLoadResult> {
-  const [settings, slots, bookings, audit, dues, listeners, rates] = await Promise.all([
+  const [settings, slots, bookings, audit, dues, listeners, rates, online] = await Promise.all([
     supabase.from('booking_settings').select('feature_enabled, audio_rate_paisa, video_rate_paisa, listener_share_percent, updated_at').maybeSingle(),
     supabase.from('booking_slots').select('id, listener_id, starts_at, ends_at, mode_offer, is_enabled, created_at').order('starts_at'),
     supabase.from('bookings').select('*').order('starts_at', { ascending: false }).limit(500),
@@ -33,8 +33,9 @@ export async function loadLiveBookingState(): Promise<LiveLoadResult> {
     supabase.from('booking_dues').select('listener_id, due_paisa, total_recovered_paisa'),
     supabase.from('public_listener_profiles').select('id, nickname, avatar_url'),
     supabase.from('cash_rates').select('media,customer_paisa,listener_paisa'),
+    supabase.rpc('online_listeners_by_media'),
   ]);
-  const failed = [settings, slots, bookings, audit, dues, listeners, rates].find((r) => r.error);
+  const failed = [settings, slots, bookings, audit, dues, listeners, rates, online].find((r) => r.error);
   const audio = rates.data?.find(row => row.media === 'audio');
   const video = rates.data?.find(row => row.media === 'video');
   if (!audio || !video) return {ok:false, message:'সেশনের রেট লোড করা যায়নি।'};
@@ -48,6 +49,8 @@ export async function loadLiveBookingState(): Promise<LiveLoadResult> {
     guests = (data ?? []) as ProfileRow[];
   }
 
+  const onlineIds = new Set((online.data ?? []).map((row: {id:string}) => row.id));
+  const orderedListeners = [...(listeners.data ?? [])].sort((a,b) => Number(onlineIds.has(b.id)) - Number(onlineIds.has(a.id)));
   return {
     ok: true,
     state: buildLiveState({
@@ -56,7 +59,7 @@ export async function loadLiveBookingState(): Promise<LiveLoadResult> {
       slots: (slots.data ?? []) as SlotRow[],
       bookings: bookingRows,
       audit: (audit.data ?? []) as AuditRow[],
-      listeners: (listeners.data ?? []) as ProfileRow[],
+      listeners: orderedListeners as ProfileRow[],
       guests,
       dues: (dues.data ?? []) as DueRow[],
     }),
