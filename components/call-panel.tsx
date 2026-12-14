@@ -9,6 +9,7 @@ import { useAuth } from '@/lib/auth-context';
 import { captureCallMedia, loadCallIceServers } from '@/lib/call-media';
 import { startVoiceRoute, type VoiceRoute, type VoiceRouteControl } from '@/lib/call-audio-route';
 import { ringIncomingCall, unlockRingtone } from '@/lib/web-push';
+import CallFeedback from '@/components/call-feedback';
 
 type CallRole = 'caller' | 'listener';
 type IncomingRequest = {
@@ -61,6 +62,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
   const [remoteVideoReady, setRemoteVideoReady] = useState(false);
   const [freeRemaining, setFreeRemaining] = useState<number | null>(null);
   const [receipt, setReceipt] = useState('');
+  const [feedbackFor, setFeedbackFor] = useState<string | null>(null);
   const [route, setRoute] = useState<VoiceRoute | null>(null);
   const routeRef = useRef<VoiceRouteControl | null>(null);
   const finishing = useRef(false);
@@ -125,6 +127,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           .select('id,paid_seconds').eq('call_id', callId).eq('state', 'closed')
           .abortSignal(AbortSignal.timeout(3000)).maybeSingle();
         if (settled) {
+          if (role === 'caller') setFeedbackFor(settled.id);
           const kind = role === 'caller' ? 'charge' : 'earning';
           if (role === 'caller' && settled.paid_seconds === 0) {
             setReceipt('পেইড সময় ০ সেকেন্ড, চার্জ ৳০।');
@@ -229,6 +232,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
     preparing.current = true;
     setBusy(true);
     setReceipt('');
+    setFeedbackFor(null);
     setMediaType(kind);
     setStatus('ক্যামেরা ও মাইক প্রস্তুত হচ্ছে…');
     try {
@@ -671,6 +675,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         })}
         {status && <span className="col-span-2 text-sm" role="status">{status}</span>}
         {receipt && <p className="col-span-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-teal-950">{receipt}</p>}
+        {feedbackFor && <CallFeedback key={feedbackFor} dispatchId={feedbackFor} userId={userId} onClose={() => setFeedbackFor(null)} />}
       </div>
     );
   }

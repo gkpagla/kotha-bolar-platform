@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import webpush, { type PushSubscription } from 'web-push';
+import { sendNotification, type PushSubscription } from 'web-push';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
   });
   const results = await Promise.allSettled(devices.slice(0, 5)
     .filter((device: PushSubscription) => typeof device?.endpoint === 'string' && supportedEndpoint(device.endpoint))
-    .map((device: PushSubscription) => webpush.sendNotification(device, payload, {
+    .map((device: PushSubscription) => sendNotification(device, payload, {
       TTL: kind === 'chat' ? 3600 : 20,
       urgency: kind === 'chat' ? 'normal' : 'high',
       timeout: 4000,
