@@ -67,8 +67,8 @@ function AdminBookingsContent() {
             type="button"
             onClick={() => bookingActions.reset()}
             className="rounded-xl bg-gray-50 p-2 text-gray-500"
-            aria-label="ডেমো ডেটা রিসেট করুন"
-            title="ডেমো ডেটা রিসেট"
+            aria-label="তথ্য রিফ্রেশ করুন"
+            title="তথ্য রিফ্রেশ"
           >
             <RotateCcw size={18} />
           </button>
@@ -101,8 +101,6 @@ function AdminBookingsContent() {
 }
 
 function ControlPanel({ state }: { state: BookingStoreState }) {
-  const [audio, setAudio] = useState(String(state.rateCard.audioPerMinute));
-  const [video, setVideo] = useState(String(state.rateCard.videoPerMinute));
   const [msg, setMsg] = useState('');
   return (
     <section className="rounded-2xl border border-gray-100 bg-white p-5" aria-labelledby="control-title">
@@ -117,33 +115,14 @@ function ControlPanel({ state }: { state: BookingStoreState }) {
         </div>
         <Switch
           checked={state.featureEnabled}
-          onCheckedChange={(v) => bookingActions.setFeatureEnabled(v)}
-          aria-label="বুকিং ফিচার চালু/বন্ধ (মক)"
+          onCheckedChange={async (v) => { const result = await bookingActions.setFeatureEnabled(v); setMsg(result && !result.ok ? result.message : ""); }}
+          aria-label="বুকিং ফিচার চালু/বন্ধ"
         />
       </div>
       <div className="mt-4 rounded-xl bg-gray-50 p-3">
-        <p className="text-xs font-bold text-gray-700">রেগুলার রেট (মক) — instant call রেটের প্রতিফলন</p>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <label className="text-[11px] text-gray-600">
-            অডিও ৳/মিনিট
-            <input inputMode="decimal" value={audio} onChange={(e) => setAudio(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm" />
-          </label>
-          <label className="text-[11px] text-gray-600">
-            ভিডিও ৳/মিনিট
-            <input inputMode="decimal" value={video} onChange={(e) => setVideo(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm" />
-          </label>
-        </div>
-        <button
-          type="button"
-          onClick={async () => {
-            const res = await bookingActions.setRateCard(Number(audio), Number(video));
-            setMsg(res.ok ? 'রেট আপডেট হয়েছে — নিশ্চিত বুকিংয়ের রেট লক থাকবে।' : res.message);
-          }}
-          className="mt-2 w-full rounded-lg bg-orange-500 py-2 text-xs font-bold text-white"
-        >
-          রেট সংরক্ষণ (মক)
-        </button>
-        <p className="mt-1 text-[11px] text-gray-500">Listener অংশ: {toBnDigits(state.rateCard.listenerSharePercent)}%</p>
+        <p className="text-xs font-bold text-gray-700">রেগুলার সেশনের প্রতি মিনিটের রেট</p>
+        <p className="mt-2 text-sm">অডিও ৳{toBnDigits(state.rateCard.audioPerMinute)} · ভিডিও ৳{toBnDigits(state.rateCard.videoPerMinute)}</p>
+        <p className="mt-1 text-xs">রেগুলার রেট পরিবর্তন করলে নতুন বুকিংয়ে প্রযোজ্য হবে। নিশ্চিত বুকিংয়ের রেট অপরিবর্তিত থাকবে।</p>
         {msg && <p className="mt-1 text-[11px] text-gray-700" role="status">{msg}</p>}
       </div>
     </section>

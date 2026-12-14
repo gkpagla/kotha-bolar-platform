@@ -563,7 +563,7 @@ function DuesPanel({ bookings, state, listenerId }: { bookings: Booking[]; state
     <div className="space-y-3">
       <section className="rounded-2xl border border-violet-100 bg-white p-4" aria-labelledby="due-title">
         <h2 id="due-title" className="flex items-center gap-2 text-sm font-bold">
-          <Wallet size={16} className="text-violet-600" aria-hidden /> জরিমানা ও বকেয়া সারসংক্ষেপ (মক)
+          <Wallet size={16} className="text-violet-600" aria-hidden /> জরিমানা ও বকেয়া সারসংক্ষেপ
         </h2>
         <div className="mt-2">
           <MoneyRow label="মোট জরিমানা" value={formatTaka(totalPenalty)} />
@@ -572,7 +572,6 @@ function DuesPanel({ bookings, state, listenerId }: { bookings: Booking[]; state
           <div className="my-2 border-t border-dashed border-gray-200" />
           <MoneyRow label="বর্তমান বকেয়া" value={formatTaka(ledger?.dueAmount ?? 0)} strong tone={ledger && ledger.dueAmount > 0 ? 'red' : 'gray'} />
           <MoneyRow label="বুকিং থেকে মোট আয়" value={formatTaka(earned)} />
-          <MoneyRow label="মক ব্যালেন্স" value={formatTaka(ledger?.mockBalance ?? 0)} />
         </div>
         <p className="mt-2 text-[11px] text-gray-500">বকেয়া থাকলে পরের বুকিং আয় থেকে আগে বকেয়া কেটে নেওয়া হবে।</p>
       </section>

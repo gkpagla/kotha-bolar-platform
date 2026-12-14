@@ -290,7 +290,9 @@ BEGIN
       RAISE EXCEPTION 'NOT_YET_SETTLEABLE';
     END IF;
     v_seconds := LEAST(v_serviceable, GREATEST(0,
-      FLOOR(EXTRACT(EPOCH FROM (v_end - GREATEST(b.session_started_at, b.starts_at))))::integer));
+      FLOOR(EXTRACT(EPOCH FROM LEAST(v_end - GREATEST(b.session_started_at,b.starts_at),
+        b.paired_time + CASE WHEN v_end-b.paired_at BETWEEN interval '0 seconds' AND interval '6 seconds'
+          THEN v_end-b.paired_at ELSE interval '0 seconds' END)))::integer));
   END IF;
 
   -- BOOKING-DECISION-010: Guest late join or early leave → full booked fee
@@ -691,6 +693,19 @@ BEGIN
   IF b.listener_checked_in_at IS NULL OR b.guest_joined_at IS NULL THEN RAISE EXCEPTION 'PARTICIPANT_MISSING'; END IF;
   IF now() < b.starts_at THEN RAISE EXCEPTION 'SESSION_NOT_STARTED'; END IF;
   IF now() >= b.ends_at THEN RAISE EXCEPTION 'BOOKING_CLOSED'; END IF;
+  -- Require recent remote-audio reports from both participants. A reconnect
+  -- starts another interval without paying for the intervening outage.
+  IF v_role = 'guest' THEN
+    UPDATE bookings SET guest_audio_at=now() WHERE id=b.id;
+    IF b.listener_audio_at IS NULL OR b.listener_audio_at < now()-interval '6 seconds' THEN RETURN; END IF;
+  ELSE
+    UPDATE bookings SET listener_audio_at=now() WHERE id=b.id;
+    IF b.guest_audio_at IS NULL OR b.guest_audio_at < now()-interval '6 seconds' THEN RETURN; END IF;
+  END IF;
+  UPDATE bookings SET paired_time=paired_time + CASE
+      WHEN paired_at BETWEEN now()-interval '6 seconds' AND now() THEN now()-paired_at
+      ELSE interval '0 seconds' END,
+    paired_at=greatest(paired_at,now()) WHERE id=b.id;
   IF b.session_started_at IS NOT NULL THEN RETURN; END IF;
   UPDATE bookings SET session_started_at = now(), status = 'running' WHERE id = b.id;
   PERFORM _booking_audit(b.id, b.slot_id, v_user, v_role, 'session_connected', '{}'::jsonb);
@@ -925,8 +940,8 @@ BEGIN
   SELECT * INTO v_old FROM booking_settings WHERE id FOR UPDATE;
   UPDATE booking_settings SET
     feature_enabled = COALESCE(p_feature_enabled, feature_enabled),
-    audio_rate_paisa = COALESCE(p_audio_rate_paisa, audio_rate_paisa),
-    video_rate_paisa = COALESCE(p_video_rate_paisa, video_rate_paisa),
+    audio_rate_paisa = (SELECT customer_paisa FROM public.cash_rates WHERE media = 'audio'),
+    video_rate_paisa = (SELECT customer_paisa FROM public.cash_rates WHERE media = 'video'),
     listener_share_percent = COALESCE(p_listener_share_percent, listener_share_percent),
     updated_by = v_user,
     updated_at = now()

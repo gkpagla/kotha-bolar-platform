@@ -385,7 +385,7 @@ function BookingForm({
 
       <div className="rounded-2xl border border-orange-100 bg-white p-4">
         <p className="mb-1 flex items-center gap-1.5 text-xs font-bold text-gray-700">
-          <Lock size={13} aria-hidden /> ফি প্রিভিউ (মক)
+          <Lock size={13} aria-hidden /> বুকিং ফি
         </p>
         <MoneyRow label="বর্তমান রেগুলার রেট" value={`${formatTaka(fee.guestPerMinute)}/মিনিট`} />
         <MoneyRow label="সময়কাল" value={formatMinutes(duration)} />

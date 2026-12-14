@@ -111,6 +111,10 @@ CREATE TABLE IF NOT EXISTS public.bookings (
   listener_checked_in_at timestamptz,
   guest_joined_at timestamptz,
   session_started_at timestamptz,
+  guest_audio_at timestamptz,
+  listener_audio_at timestamptz,
+  paired_at timestamptz,
+  paired_time interval NOT NULL DEFAULT interval '0 seconds',
   session_ended_at timestamptz,
   connected_seconds integer CHECK (connected_seconds >= 0),
   end_reason text CHECK (end_reason IN (

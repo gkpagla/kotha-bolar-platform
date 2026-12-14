@@ -25,10 +25,13 @@ export function BookingSession({booking:b,now}:{booking:Booking;now:number}) {
     setBusy(true);
     setMessage('সংযোগ হচ্ছে…');
     let closed=false;
+    let heartbeat: number | undefined;
+    let sending=false;
     let client: IAgoraRTCClient | undefined;
     const tracks:ILocalTrack[]=[];
     const close=()=>{
       closed=true;
+      window.clearInterval(heartbeat);
       tracks.forEach(t=>t.close());
       client?.removeAllListeners();
       void client?.leave();
@@ -66,9 +69,19 @@ export function BookingSession({booking:b,now}:{booking:Booking;now:number}) {
       });
       c.on('token-privilege-will-expire',()=>void credentials().then(a=>c.renewToken(a.token)).catch(fail));
       c.on('user-left',fail);
+      c.on('user-unpublished',(_,type)=>{if(type==='audio') fail();});
       await c.join(auth.appId,auth.channel,auth.token,auth.uid);
       if(closed) return close();
       await c.publish(tracks);
+      if(closed) return close();
+      heartbeat=window.setInterval(async()=>{
+        if(closed || sending || c.connectionState!=='CONNECTED' ||
+          !c.remoteUsers.some(u=>u.hasAudio && u.audioTrack)) return;
+        sending=true;
+        try {
+          if(!(await bookingApi.markConnected(b.id)).ok) fail();
+        } catch {fail();} finally {sending=false;}
+      },3000);
     } catch {fail();}
   }
   return <div className="my-3 rounded-xl bg-slate-900 p-3 text-white">

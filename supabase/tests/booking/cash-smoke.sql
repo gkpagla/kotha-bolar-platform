@@ -23,3 +23,35 @@ BEGIN
   END IF;
 END $$;
 ROLLBACK;
+
+BEGIN;
+DO $$
+DECLARE
+  g uuid := gen_random_uuid();
+  l uuid := gen_random_uuid();
+  req uuid := gen_random_uuid();
+  t timestamptz := date_trunc('minute',now()) + interval '1 hour';
+  s uuid;
+  b uuid;
+BEGIN
+  INSERT INTO auth.users(id) VALUES(g),(l);
+  INSERT INTO profiles(id,nickname,phone,role,is_verified) VALUES
+    (g,'Guest fixture','01700001112','a',true),(l,'Listener fixture','01700001113','b',true);
+  UPDATE booking_settings SET feature_enabled=true;
+  PERFORM support_private.cash_post(g,'deposit',10000,gen_random_uuid(),'fixture');
+  PERFORM set_config('request.jwt.claims',json_build_object('sub',l,'role','authenticated')::text,true);
+  s:=create_booking_slot(t,t+interval '1 hour','audio_video');
+  PERFORM set_config('request.jwt.claims',json_build_object('sub',g,'role','authenticated')::text,true);
+  b:=create_booking(s,t,10,'audio',req);
+  IF create_booking(s,t,10,'audio',req) IS DISTINCT FROM b OR _booking_wallet_lock(g)<>5000 THEN
+    RAISE EXCEPTION 'duplicate booking or wrong price';
+  END IF;
+  UPDATE bookings SET starts_at=date_trunc('minute',now())-interval '10 minutes',ends_at=date_trunc('minute',now()),
+    listener_checked_in_at=date_trunc('minute',now())-interval '10 minutes',guest_joined_at=date_trunc('minute',now())-interval '10 minutes',
+    session_started_at=date_trunc('minute',now())-interval '61 seconds',paired_time=interval '61 seconds',status='running' WHERE id=b;
+  PERFORM settle_booking(b);
+  IF _booking_wallet_lock(l)<>254 OR (SELECT connected_seconds FROM bookings WHERE id=b)<>61 THEN
+    RAISE EXCEPTION 'wrong listener earnings';
+  END IF;
+END $$;
+ROLLBACK;
