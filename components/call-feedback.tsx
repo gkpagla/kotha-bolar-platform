@@ -22,6 +22,7 @@ export default function CallFeedback({ dispatchId, userId, onClose }: Props) {
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState('');
   const [rated, setRated] = useState(false);
+  const [ratingUnavailable, setRatingUnavailable] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [reason, setReason] = useState('');
   const [details, setDetails] = useState('');
@@ -39,6 +40,11 @@ export default function CallFeedback({ dispatchId, userId, onClose }: Props) {
       p_comment: comment.trim() || null,
     });
     setBusy(false);
+    // The ratings migration may not be applied yet: hide rating, keep reporting.
+    if (error && (error.code === 'PGRST202' || error.code === '42883')) {
+      setRatingUnavailable(true);
+      return;
+    }
     if (error && !/already rated/i.test(error.message)) {
       setError('রেটিং পাঠানো যায়নি। আবার চেষ্টা করুন।');
       return;
@@ -74,7 +80,9 @@ export default function CallFeedback({ dispatchId, userId, onClose }: Props) {
         </button>
       </div>
 
-      {rated ? (
+      {ratingUnavailable ? (
+        <p className="mt-2 text-sm text-slate-500">রেটিং শিগগিরই চালু হবে। কোনো সমস্যা হলে নিচে রিপোর্ট করুন।</p>
+      ) : rated ? (
         <p className="mt-2 text-sm text-emerald-700" role="status">ধন্যবাদ! আপনার রেটিং জমা হয়েছে।</p>
       ) : (
         <>
