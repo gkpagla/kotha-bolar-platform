@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   const {data:{user}} = await db.auth.getUser(authorization.slice(7));
   if (!user) return new Response(null,{status:401});
   const {data:b} = await db.from('bookings').select('id,guest_id,listener_id,starts_at,ends_at,listener_checked_in_at,guest_joined_at')
-    .eq('id',id).in('status',['waiting','running']).is('settled_at',null).single();
+    .eq('id',id).in('status',['waiting','running']).is('settled_at',null).is('end_reason',null).single();
   const uid = b?.guest_id === user.id ? 1 : b?.listener_id === user.id ? 2 : 0;
   if (!uid || !b?.listener_checked_in_at || !b.guest_joined_at || Date.parse(b.starts_at)>Date.now())
     return new Response(null,{status:403});

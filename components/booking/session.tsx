@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { IAgoraRTCClient, ILocalTrack, ILocalAudioTrack } from 'agora-rtc-sdk-ng';
 import { supabase } from '@/lib/supabase';
 import { startVoiceRoute, type VoiceRoute, type VoiceRouteControl } from '@/lib/call-audio-route';
+import { isTerminalStatus } from '@/lib/booking/rules';
 import { bookingApi } from '@/lib/booking/api';
 import type { Booking } from '@/lib/booking/types';
 
@@ -19,7 +20,6 @@ export function BookingSession({booking:b,now,peerName='সেশনের স�
   const joining = useRef(false);
   const [phase,setPhase] = useState<'idle'|'joining'|'waiting'|'connected'|'error'|'ended'>('idle');
   const [muted,setMuted] = useState(false);
-  const [confirmEnd,setConfirmEnd] = useState(false);
   const [ending,setEnding] = useState(false);
   const [connectedAt,setConnectedAt] = useState<number | null>(null);
   const [busy,setBusy] = useState(false);
@@ -31,7 +31,7 @@ export function BookingSession({booking:b,now,peerName='সেশনের স�
     document.body.style.overflow='hidden';
     return ()=>{document.body.style.overflow=previous;};
   },[fullScreen]);
-  const expired = now >= Date.parse(b.endAt);
+  const expired = now >= Date.parse(b.endAt) || isTerminalStatus(b.status) || !!b.settlement || !!b.endReason;
   useEffect(()=>()=>cleanup.current(),[b.id,expired]);
   if (expired || now < Date.parse(b.startAt) || !b.guestArrived || b.listenerCheckInDelaySeconds === null) return null;
   async function credentials(){
@@ -47,7 +47,6 @@ export function BookingSession({booking:b,now,peerName='সেশনের স�
     joining.current=true;
     setMuted(false);
     setConnectedAt(null);
-    setConfirmEnd(false);
     setPhase('joining');
     setBusy(true);
     setMessage('সংযোগ হচ্ছে…');
@@ -139,10 +138,18 @@ export function BookingSession({booking:b,now,peerName='সেশনের স�
       setMessage(m=>m==='আপনারা সংযুক্ত আছেন'?m:'অপর পক্ষের সংযোগের অপেক্ষায়…');
       if(closed) return close();
       heartbeat=window.setInterval(async()=>{
-        if(closed || sending || c.connectionState!=='CONNECTED' ||
-          !c.remoteUsers.some(u=>u.hasAudio && u.audioTrack)) return;
+        if(closed || sending) return;
         sending=true;
         try {
+          const status=await supabase.from('bookings').select('status,settled_at,end_reason').eq('id',b.id).maybeSingle();
+          if(status.data && (isTerminalStatus(status.data.status) || status.data.settled_at || status.data.end_reason)){
+            close();
+            setPhase('ended');
+            setMessage('সেশন শেষ হয়েছে।');
+            window.dispatchEvent(new Event('booking:changed'));
+            return;
+          }
+          if(c.connectionState!=='CONNECTED' || !c.remoteUsers.some(u=>u.hasAudio && u.audioTrack)) return;
           if(!(await bookingApi.markConnected(b.id)).ok) fail();
         } catch {fail();} finally {sending=false;}
       },3000);
@@ -164,7 +171,7 @@ export function BookingSession({booking:b,now,peerName='সেশনের স�
       setMessage('সেশন শেষ হয়েছে। হিসাব আপডেট হচ্ছে।');
       window.dispatchEvent(new Event('booking:changed'));
     }catch{setMessage('সেশন শেষ করা যায়নি। আবার চেষ্টা করুন।');}
-    finally{setEnding(false);setConfirmEnd(false);}
+    finally{setEnding(false);}
   }
   const screen=<section role={fullScreen?'dialog':undefined} aria-modal={fullScreen?true:undefined} aria-label="সেশন নিয়ন্ত্রণ" className={fullScreen?'fixed inset-0 z-[100] flex h-[100dvh] flex-col overflow-y-auto bg-[#062C30] px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] text-white':'my-3 overflow-hidden rounded-2xl bg-slate-900 p-4 text-white'}>
     {fullScreen && <header className="mb-5"><p className="text-sm text-teal-200">{b.mode==='video'?'ভিডিও সেশন':'অডিও সেশন'} · আগাম বুকিং</p><h1 className="mt-1 text-2xl font-bold">{peerName}</h1></header>}
@@ -199,19 +206,11 @@ export function BookingSession({booking:b,now,peerName='সেশনের স�
         microphone.current?.setVolume(next?0:100);
         setMuted(next);
       }}>{muted?'মাইক চালু করুন':'মাইক বন্ধ করুন'}</button>
-      <button type="button" className="min-h-12 rounded-xl bg-red-600 px-3 py-3 text-sm" onClick={()=>setConfirmEnd(true)}>সেশন শেষ করুন</button>
+      <button type="button" className="min-h-12 rounded-xl bg-red-600 px-3 py-3 text-sm" disabled={ending} onClick={end}>{ending?'শেষ হচ্ছে…':'সেশন শেষ করুন'}</button>
     </div>}
     {!busy && phase!=='ended' && <button type="button" className="mt-4 min-h-12 w-full rounded-xl bg-teal-600 px-4 py-3 font-semibold" onClick={join}>
       {phase==='error'?'আবার সংযোগ করুন':'সেশনে যোগ দিন'}
     </button>}
-    {confirmEnd && <div className="mt-3 rounded-xl border border-slate-600 p-3">
-      <p className="text-sm">সেশন শেষ করতে চান?</p>
-      <p className="mt-1 text-xs text-slate-300">নির্ধারিত বাতিল ও রিফান্ডের নিয়ম প্রযোজ্য হবে।</p>
-      <div className="mt-3 flex gap-2">
-        <button type="button" disabled={ending} onClick={end} className="min-h-11 flex-1 rounded-lg bg-red-600 p-2 text-sm disabled:opacity-50">{ending?'শেষ করা হচ্ছে…':'হ্যাঁ, শেষ করুন'}</button>
-        <button type="button" disabled={ending} onClick={()=>setConfirmEnd(false)} className="min-h-11 flex-1 rounded-lg bg-slate-700 p-2 text-sm">ফিরে যান</button>
-      </div>
-    </div>}
     {fullScreen && !busy && <button type="button" className="mt-3 min-h-12 rounded-xl bg-white/10 p-3" onClick={()=>setPhase('idle')}>বুকিংয়ে ফিরে যান</button>}
     <p className="mt-3 text-xs leading-5 text-slate-300">সংযোগের জন্য অপেক্ষা করলেও বুকিংয়ের শেষ সময় অপরিবর্তিত থাকে।</p>
   </section>;

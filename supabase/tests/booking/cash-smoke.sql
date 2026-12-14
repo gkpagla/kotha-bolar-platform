@@ -33,6 +33,7 @@ DECLARE
   t timestamptz := date_trunc('minute',now()) + interval '1 hour';
   s uuid;
   b uuid;
+  balance_before bigint;
 BEGIN
   INSERT INTO auth.users(id) VALUES(g),(l);
   INSERT INTO profiles(id,nickname,phone,role,is_verified) VALUES
@@ -52,6 +53,19 @@ BEGIN
   PERFORM settle_booking(b);
   IF _booking_wallet_lock(l)<>254 OR (SELECT connected_seconds FROM bookings WHERE id=b)<>61 THEN
     RAISE EXCEPTION 'wrong listener earnings';
+  END IF;
+  balance_before:=_booking_wallet_lock(g);
+  PERFORM set_config('request.jwt.claims',json_build_object('sub',g,'role','authenticated')::text,true);
+  b:=create_booking(s,t,10,'audio',gen_random_uuid());
+  UPDATE bookings SET starts_at=date_trunc('minute',now())-interval '1 minute',
+    ends_at=date_trunc('minute',now())+interval '9 minutes',
+    listener_checked_in_at=date_trunc('minute',now())-interval '1 minute',
+    guest_joined_at=date_trunc('minute',now())-interval '1 minute',status='waiting' WHERE id=b;
+  PERFORM set_config('request.jwt.claims',json_build_object('sub',l,'role','authenticated')::text,true);
+  PERFORM booking_end_session(b);
+  IF (SELECT settled_at IS NULL FROM bookings WHERE id=b) OR _booking_wallet_lock(g)<>balance_before
+    OR _booking_wallet_lock(l)<>254 THEN
+    RAISE EXCEPTION 'pre-media listener hangup must settle with a full refund and no extra earnings';
   END IF;
 END $$;
 ROLLBACK;
