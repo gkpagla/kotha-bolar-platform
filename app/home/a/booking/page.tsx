@@ -529,7 +529,7 @@ function UpcomingCard({
         </button>
       )}
 
-      {useLiveData && <BookingSession key={booking.id} booking={booking} now={now} />}
+      {useLiveData && <BookingSession key={booking.id} booking={booking} now={now} peerName={listener?.name} />}
       {live === 'running' && (
         <div className="mt-3 space-y-2">
           <div className="h-2 overflow-hidden rounded-full bg-gray-100" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="সেশনের অগ্রগতি">

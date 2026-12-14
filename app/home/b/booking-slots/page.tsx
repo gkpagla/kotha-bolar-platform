@@ -192,7 +192,7 @@ function WaitingScreen({
           <Countdown targetMs={new Date(n.startAt).getTime()} now={now} label="শুরু হতে" />
         </div>
       </div>
-      {resolveDataSource() === 'supabase' && <BookingSession key={n.id} booking={n} now={now} />}
+      {resolveDataSource() === 'supabase' && <BookingSession key={n.id} booking={n} now={now} peerName={guestName(n.guestId)} />}
       {checkedIn ? (
         <p className="mt-3 flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-sm font-bold">
           <CheckCircle2 size={16} aria-hidden /> আপনি চেক-ইন করেছেন — Guest-এর অপেক্ষায়
