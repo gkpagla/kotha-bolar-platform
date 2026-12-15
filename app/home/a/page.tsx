@@ -10,7 +10,7 @@ import Link from 'next/link';
 import {
   ArrowUpRight, ChevronRight, CirclePlus, Banknote, Headphones, Wallet, History, Gift, LogOut,
   RefreshCw, User, ShieldCheck, Clock,
-  Circle
+  Circle, Star
 } from 'lucide-react';
 
 import { RequireAuth, TabBar } from '@/components/tab-bar';
@@ -28,6 +28,8 @@ interface Listener {
   accepts_video: boolean;
 }
 
+type RatingSummary = { average: number; total: number };
+
 function DashboardContent() {
   const { profile, signOut } = useAuth();
   const router = useRouter();
@@ -40,6 +42,7 @@ function DashboardContent() {
   const [freeLoading, setFreeLoading] = useState(true);
 
   const [listeners, setListeners] = useState<Listener[]>([]);
+  const [ratings, setRatings] = useState<Record<string, RatingSummary>>({});
   const [listenerLoading, setListenerLoading] = useState(true);
   const [listenerError, setListenerError] = useState('');
 
@@ -102,8 +105,17 @@ function DashboardContent() {
     setListenerError('');
     const { data, error } = await supabase.rpc('online_listeners_by_media');
     if (error) setListenerError('Listener তালিকা লোড করা যায়নি।');
-    setListeners(Array.isArray(data) ? data : []);
+    const list: Listener[] = Array.isArray(data) ? data : [];
+    setListeners(list);
     setListenerLoading(false);
+    if (list.length === 0) return;
+    // Ratings are an extra: if they fail to load, the listener list still shows.
+    const { data: summary, error: ratingError } = await supabase.rpc('listener_rating_summary', {
+      p_ids: list.map((listener) => listener.id),
+    });
+    if (ratingError || !Array.isArray(summary)) return;
+    setRatings(Object.fromEntries(summary.map((row: { listener_id: string; average: number | string; total: number }) =>
+      [row.listener_id, { average: Number(row.average), total: Number(row.total) }])));
   }, [profile?.id]);
 
   const refreshDashboard = useCallback(async () => {
@@ -234,6 +246,14 @@ function DashboardContent() {
                       <p className="font-bold text-sm">
                         {listener.nickname || 'Listener'}
                       </p>
+                      {ratings[listener.id] && (
+                        <p className="mt-0.5 flex items-center gap-1 text-xs text-amber-700"
+                          aria-label={`রেটিং ${ratings[listener.id].average}, ${ratings[listener.id].total}টি রিভিউ`}>
+                          <Star size={12} className="fill-amber-400 text-amber-400" />
+                          {ratings[listener.id].average.toFixed(1)}
+                          <span className="text-gray-400">({ratings[listener.id].total})</span>
+                        </p>
+                      )}
                       <p className={`text-xs flex items-center gap-1 mt-1 ${listener.is_busy ? 'text-amber-600' : 'text-emerald-700'}`}>
                         <Circle size={8} fill="currentColor" />
                         {listener.is_busy ? 'ব্যস্ত' : 'ফ্রি'}

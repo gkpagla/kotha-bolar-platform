@@ -79,6 +79,8 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@types/web-push": "3.6.4"
+    "@types/web-push": "3.6.4",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
   }
 }
