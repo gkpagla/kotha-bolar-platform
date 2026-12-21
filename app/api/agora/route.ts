@@ -1,4 +1,3 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { RtcRole, RtcTokenBuilder } from 'agora-token';
 import { NextRequest, NextResponse } from 'next/server';
@@ -6,6 +5,34 @@ import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 const adminOrigin = 'https://opurnota-admin-staging.opurnota-bd.workers.dev';
 const adminOrigins = [adminOrigin, 'https://admin.opurnota.app'];
+// AES-256-GCM through Web Crypto (Node's createCipheriv/setAAD is not reliable on Cloudflare Workers).
+// Stored format stays iv(12) | tag(16) | ciphertext, with the App ID as additional data.
+const gcmKey = (raw: Buffer, usage: 'encrypt' | 'decrypt') =>
+  crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, [usage]);
+
+async function encryptCertificate(raw: Buffer, appId: string, certificate: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(appId), tagLength: 128 },
+    await gcmKey(raw, 'encrypt'), new TextEncoder().encode(certificate),
+  ));
+  const tag = sealed.slice(sealed.length - 16);
+  const ciphertext = sealed.slice(0, sealed.length - 16);
+  return Buffer.concat([iv, tag, ciphertext]).toString('base64');
+}
+
+async function decryptCertificate(raw: Buffer, appId: string, stored: string): Promise<string> {
+  const bytes = Buffer.from(stored, 'base64');
+  const iv = bytes.subarray(0, 12);
+  const tag = bytes.subarray(12, 28);
+  const ciphertext = bytes.subarray(28);
+  const plain = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(appId), tagLength: 128 },
+    await gcmKey(raw, 'decrypt'), Buffer.concat([ciphertext, tag]),
+  );
+  return new TextDecoder().decode(plain);
+}
+
 const hexId = /^[a-f0-9]{32}$/;
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const headers = {
@@ -54,11 +81,7 @@ export async function POST(request: NextRequest) {
           || !hexId.test(body.appId) || !hexId.test(body.certificate)) {
           return respond({ error: 'Invalid credentials format' }, 400);
         }
-        const iv = randomBytes(12);
-        const cipher = createCipheriv('aes-256-gcm', key, iv);
-        cipher.setAAD(Buffer.from(body.appId));
-        const ciphertext = Buffer.concat([cipher.update(body.certificate), cipher.final()]);
-        args = { p_app_id: body.appId, p_encrypted: Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64') };
+        args = { p_app_id: body.appId, p_encrypted: await encryptCertificate(key, body.appId, body.certificate) };
       }
       const result = await db.rpc('admin_agora_settings', args).maybeSingle();
       if (result.error) return respond({ error: 'Settings request failed' }, result.error.code === '42501' ? 403 : 500);
@@ -75,11 +98,7 @@ export async function POST(request: NextRequest) {
     let certificate: string;
     try {
       if (!key) throw new Error('Legacy configuration');
-      const encrypted = Buffer.from(data.encrypted_certificate, 'base64');
-      const decipher = createDecipheriv('aes-256-gcm', key, encrypted.subarray(0, 12));
-      decipher.setAAD(Buffer.from(data.app_id));
-      decipher.setAuthTag(encrypted.subarray(12, 28));
-      certificate = Buffer.concat([decipher.update(encrypted.subarray(28)), decipher.final()]).toString();
+      certificate = await decryptCertificate(key, data.app_id, data.encrypted_certificate);
     } catch {
       const direct = process.env.AGORA_APP_CERTIFICATE;
       if (data.app_id !== process.env.AGORA_APP_ID || !direct || !hexId.test(direct)) {
