@@ -392,6 +392,9 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
         let lostAt: number | null = null;
         let freeEnd: number | null = null;
         let agoraConnected = false;
+        let agoraAudioSubscribed = false;
+        let agoraVideoSubscribed = false;
+        const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
         const meter = async () => {
           if (stopped() || checking || stoppedByServer) return;
           const now = Date.now();
@@ -404,8 +407,10 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
               : deadline === null ? 'কল সংযুক্ত হয়নি। আবার চেষ্টা করুন' : 'সংযোগ বিচ্ছিন্ন হয়েছে');
             return;
           }
-          const audioLive = remote.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted);
-          const videoLive = mediaType !== 'video' || remote.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted);
+          const audioLive = agoraConnected && provider.provider === 'agora' && isIOS
+            ? agoraAudioSubscribed
+            : remote.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted);
+          const videoLive = mediaType !== 'video' || (agoraConnected && provider.provider === 'agora' && isIOS ? agoraVideoSubscribed : false) || remote.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted);
           if (now - heartbeat < 2500 || !(pc?.connectionState === 'connected' || agoraConnected) || !audioLive || !videoLive) return;
           checking = true;
           heartbeat = now;
@@ -589,7 +594,11 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
                   const track = (kind === 'audio' ? user.audioTrack : user.videoTrack)?.getMediaStreamTrack();
                   if (!track || stopped() || !(kind === 'audio' ? user.hasAudio : user.hasVideo)) continue;
                   if (existing) remote.removeTrack(existing);
+                  if (kind === 'audio') agoraAudioSubscribed = true; else agoraVideoSubscribed = true;
+                  // iOS Safari keeps the remote MediaStreamTrack muted until Agora itself plays it.
+                  if (isIOS && kind === 'audio') user.audioTrack?.play();
                   receiveTrack(track);
+                  void meter();
                 } catch {
                   // The peer can publish while this device is still joining.
                   // The next reconciliation retries whichever track is missing.
@@ -602,6 +611,7 @@ export default function CallPanel({ role, userId, onSettled }: CallPanelProps) {
           client.on('user-published', () => void syncRemote());
           client.on('user-unpublished', (user, kind) => {
             if (user.uid !== remoteUid) return;
+            if (kind === 'audio') agoraAudioSubscribed = false; else agoraVideoSubscribed = false;
             remote.getTracks().filter((track) => track.kind === kind).forEach((track) => remote.removeTrack(track));
             if (kind === 'video') setRemoteVideoReady(false);
           });
