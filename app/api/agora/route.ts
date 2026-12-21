@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 const adminOrigin = 'https://opurnota-admin-gk-9811.vercel.app';
+const adminOrigins = [adminOrigin, 'https://opurnota-admin-native.opurnota-bd.workers.dev'];
 const hexId = /^[a-f0-9]{32}$/;
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const headers = {
@@ -14,12 +15,17 @@ const headers = {
   'Cache-Control': 'no-store',
 };
 
-export function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers });
+const corsHeaders = (origin: string) => ({
+  ...headers, 'Access-Control-Allow-Origin': adminOrigins.includes(origin) ? origin : adminOrigin, Vary: 'Origin',
+});
+
+export function OPTIONS(request: NextRequest) {
+  return new NextResponse(null, { status: 204, headers: corsHeaders(request.headers.get('origin') ?? '') });
 }
 
 export async function POST(request: NextRequest) {
-  const respond = (data: object, status = 200) => NextResponse.json(data, { status, headers });
+  const origin = request.headers.get('origin') ?? '';
+  const respond = (data: object, status = 200) => NextResponse.json(data, { status, headers: corsHeaders(origin) });
   try {
     const authorization = request.headers.get('authorization');
     if (!authorization?.startsWith('Bearer ')) return respond({ error: 'Authentication required' }, 401);
@@ -36,7 +42,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const key = Buffer.from(secret, 'hex');
     if (body.action === 'settings' || body.action === 'save' || body.action === 'disable') {
-      if (request.headers.get('origin') !== adminOrigin) return respond({ error: 'Forbidden' }, 403);
+      if (!adminOrigins.includes(origin)) return respond({ error: 'Forbidden' }, 403);
       let args: { p_disable?: boolean; p_app_id?: string; p_encrypted?: string } =
         body.action === 'disable' ? { p_disable: true } : {};
       if (body.action === 'save') {
