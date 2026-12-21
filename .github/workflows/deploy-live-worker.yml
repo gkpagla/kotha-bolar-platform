@@ -1,0 +1,28 @@
+# Manual deploy of the live user web (opurnota.app = Cloudflare Worker `opurnota-user-staging`),
+# always built from branch cloudflare/live-web-source. Secrets on the worker are kept; dashboard vars are kept (--keep-vars).
+# Needs repo secret CLOUDFLARE_API_TOKEN (Workers Scripts: Edit) and secret CLOUDFLARE_ACCOUNT_ID.
+name: Deploy live worker
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cloudflare/live-web-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run cf:build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://vjtiidrjhlscirhwcufa.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_gz4bCajzkBw8QlYd_4zf_A_cG8oUoIK
+      - run: npx wrangler deploy --keep-vars
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
